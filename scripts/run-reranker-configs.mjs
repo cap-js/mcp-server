@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
  * Runs `npm run evals` for each reranker config entry.
- * Each entry can set model, dtype, batchSize, and overRetrieve independently.
+ * Each entry can set model, dtype, and batchSize independently.
  * Updates the label in evals/lib/config.js for each run and restores it on exit.
  *
  * Env vars used:
  *   CDS_MCP_RERANK_MODEL          – cross-encoder model id
  *   CDS_MCP_RERANK_DTYPE          – onnx dtype (e.g. fp32, q8); omit for default quantized
  *   CDS_MCP_RERANK_BATCH_SIZE     – candidates per inference batch (default 10)
- *   CDS_MCP_RERANK_OVER_RETRIEVE  – fetch (k × overRetrieve) candidates before reranking (default 5)
  */
 import { spawnSync } from 'child_process'
 import { readFileSync, writeFileSync } from 'fs'
@@ -22,7 +21,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // model     : CDS_MCP_RERANK_MODEL
 // dtype     : CDS_MCP_RERANK_DTYPE     (omit or null → use model default)
 // batchSize : CDS_MCP_RERANK_BATCH_SIZE (omit or null → 10)
-// overRetrieve: CDS_MCP_RERANK_OVER_RETRIEVE (omit or null → 5)
 const CONFIGS = [
   { model: 'Xenova/ms-marco-MiniLM-L-6-v2' },
   { model: 'Xenova/ms-marco-MiniLM-L-6-v2', dtype: 'q4' },
@@ -56,15 +54,11 @@ process.on('SIGTERM', () => process.exit(143))
 const results = []
 
 for (const cfg of CONFIGS) {
-  const { model, dtype, batchSize, overRetrieve } = cfg
+  const { model, dtype, batchSize } = cfg
   const label = cfg.label ?? `${model} (${dtype ?? 'default'})`
 
   const bar = '='.repeat(60)
-  const detail = [
-    dtype && `dtype=${dtype}`,
-    batchSize && `batchSize=${batchSize}`,
-    overRetrieve && `overRetrieve=${overRetrieve}`
-  ]
+  const detail = [dtype && `dtype=${dtype}`, batchSize && `batchSize=${batchSize}`]
     .filter(Boolean)
     .join('  ')
 
@@ -79,8 +73,6 @@ for (const cfg of CONFIGS) {
   else delete env.CDS_MCP_RERANK_DTYPE
   if (batchSize != null) env.CDS_MCP_RERANK_BATCH_SIZE = String(batchSize)
   else delete env.CDS_MCP_RERANK_BATCH_SIZE
-  if (overRetrieve != null) env.CDS_MCP_RERANK_OVER_RETRIEVE = String(overRetrieve)
-  else delete env.CDS_MCP_RERANK_OVER_RETRIEVE
 
   const { status } = spawnSync('npm', ['run', 'evals'], {
     cwd: path.join(__dirname, '..'),

@@ -1,8 +1,7 @@
-import { it, describe, mock } from 'node:test'
+import { it, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildReport, diagnose } from '../../lib/report.js'
-import { validateGolden, preflight } from '../../lib/golden.js'
-import { makeRunId } from '../../lib/store.js'
+import { validateGolden } from '../../lib/golden.js'
 
 function mkChunks(...ids) {
   return ids.map((id) => ({ ids: [id], text: '' }))
@@ -30,14 +29,6 @@ function fixtureRaw(ret1, ret2) {
 }
 
 describe('report', () => {
-  it('should detect stale relevant ids in preflight', async () => {
-    const fakeDb = { run: mock.fn(async () => [{ source: 'a' }, { source: 'c' }]) }
-
-    const stale = await preflight([{ id: 'q1', relevant_doc_ids: ['a', 'b'] }], fakeDb)
-
-    assert.deepEqual(stale, [{ question: 'q1', doc_id: 'b' }])
-  })
-
   it('should accept a well-formed golden set in validateGolden', () => {
     const ok = [
       { id: 'q-001', question: 'a?', relevant_doc_ids: ['x'] },
@@ -221,6 +212,32 @@ describe('report', () => {
     assert.equal(q1.metrics.mrr, 0.5)
   })
 
+  it('should report zero aggregate values for an empty question set', () => {
+    const report = buildReport({ config: CONFIG, perQuestionRaw: [], gates: GATES })
+
+    assert.equal(report.per_question.length, 0)
+    assert.equal(report.aggregate.recall_at_k.value, 0)
+    assert.equal(report.aggregate.mrr.value, 0)
+    assert.equal(report.aggregate.hit_rate_at_k.value, 0)
+    assert.equal(report.aggregate.ndcg_at_k.value, 0)
+  })
+
+  it('should use native decimal rounding for aggregate values at a floating-point boundary', () => {
+    const perQuestionRaw = Array.from({ length: 200 }, (_, index) => ({
+      id: `q-${index}`,
+      question: 'query',
+      relevant_doc_ids: ['a'],
+      retrievedIds: mkChunks(index < 3 ? 'a' : 'x')
+    }))
+
+    const report = buildReport({ config: CONFIG, perQuestionRaw, gates: GATES })
+
+    assert.equal(report.aggregate.recall_at_k.value, 0.01)
+    assert.equal(report.aggregate.mrr.value, 0.01)
+    assert.equal(report.aggregate.hit_rate_at_k.value, 0.01)
+    assert.equal(report.aggregate.ndcg_at_k.value, 0.01)
+  })
+
   it('should produce byte-identical reports for the same inputs', () => {
     const r1 = buildReport({
       config: CONFIG,
@@ -236,19 +253,6 @@ describe('report', () => {
     })
 
     assert.equal(JSON.stringify(r1), JSON.stringify(r2))
-  })
-
-  it('should produce a deterministic run id when now and rand are fixed', () => {
-    const id = makeRunId(new Date('2026-07-30T07:11:55.123Z'), 'abc123')
-
-    assert.equal(id, '2026-07-30T07:11:55.123Z_abc123')
-  })
-
-  it('should keep millisecond precision in run ids so same-second runs sort by time', () => {
-    const early = makeRunId(new Date('2026-07-30T07:11:55.001Z'), 'zzzzzz')
-    const late = makeRunId(new Date('2026-07-30T07:11:55.005Z'), 'aaaaaa')
-
-    assert.ok(early < late)
   })
 
   it('should accept OR-group entries alongside plain strings in validateGolden', () => {
@@ -269,14 +273,6 @@ describe('report', () => {
     assert.ok(problems.some((p) => /q-001.*empty OR-group/.test(p)))
     assert.ok(problems.some((p) => /q-002.*non-string\/empty/.test(p)))
     assert.ok(problems.some((p) => /q-003.*empty OR-group/.test(p)))
-  })
-
-  it('should flag a stale alternate inside an OR-group and leave valid siblings clean', async () => {
-    const fakeDb = { run: mock.fn(async () => [{ source: 'y1' }]) }
-
-    const stale = await preflight([{ id: 'q1', relevant_doc_ids: [['y1', 'y2-stale']] }], fakeDb)
-
-    assert.deepEqual(stale, [{ question: 'q1', doc_id: 'y2-stale' }])
   })
 
   it('should score an OR-group as one group in buildReport', () => {

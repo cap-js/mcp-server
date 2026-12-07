@@ -28,6 +28,17 @@ export const CONFIG = {
   }
 }
 
+export function resolveConfig(config) {
+  const cfg = {
+    ...CONFIG,
+    ...config,
+    gates: { ...CONFIG.gates, ...config?.gates },
+    output: { ...CONFIG.output, ...config?.output }
+  }
+  cfg.output.resultsPath = path.join(cfg.output.runsDir, cfg.output.resultsName)
+  return cfg
+}
+
 export const METRIC_KEYS = ['recall_at_k', 'mrr', 'hit_rate_at_k', 'ndcg_at_k']
 export const METRIC_LABEL = {
   recall_at_k: 'Recall',

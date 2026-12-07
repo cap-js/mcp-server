@@ -5,5 +5,5 @@ compare()
   .then((r) => process.exit(r.code))
   .catch((e) => {
     console.error(e)
-    process.exit(3)
+    process.exit(1)
   })

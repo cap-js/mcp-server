@@ -16,7 +16,7 @@ function retriever(ranking = CHUNK_IDS) {
 }
 
 function mockEvaluationRuntime(makeSearchDocsRunner = retriever()) {
-  const fakeSourceDb = { run: mock.fn(async () => CHUNK_IDS.map((id) => ({ source: id }))) }
+  const fakeSourceDb = { run: mock.fn(async () => []) }
   mock.method(retrievalRuntime, 'makeSearchDocsRunner', makeSearchDocsRunner)
   mock.method(sourceDbRuntime, 'createSourceDb', async () => fakeSourceDb)
 }
@@ -106,6 +106,7 @@ describe('evaluate', () => {
     const rows = await readResults()
     assert.equal(rows.length, 1)
     assert.equal(rows[0].run_id, res.report.run_id)
+    assert.match(res.report.run_id, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     assert.equal(rows[0].config.capire_version, 'unknown')
     assert.equal(rows[0].config.golden_set, 'test-golden')
     const entries = await fs.readdir(runsDir)
@@ -181,10 +182,10 @@ describe('evaluate', () => {
     await fs.access(path.join(runsDir, 'result.jsonl'))
   })
 
-  it('should exit 3 when the golden set is missing', async () => {
+  it('should exit 1 when the golden set is missing', async () => {
     const res = await evaluateAndCompare()
 
-    assert.equal(res.code, 3)
+    assert.equal(res.code, 1)
   })
 
   it('should rethrow a non-ENOENT error when reading the golden set', async () => {
@@ -193,12 +194,12 @@ describe('evaluate', () => {
     await assert.rejects(() => evaluateAndCompare(), /EISDIR/)
   })
 
-  it('should exit 3 and write no run when the golden question is malformed', async () => {
+  it('should exit 1 and write no run when the golden question is malformed', async () => {
     await writeGolden([{ id: 'q-001', question: 'q1' }])
 
     const res = await evaluateAndCompare()
 
-    assert.equal(res.code, 3)
+    assert.equal(res.code, 1)
     await assert.rejects(() => fs.access(path.join(runsDir, 'result.jsonl')))
   })
 
@@ -368,10 +369,10 @@ describe('evaluate', () => {
     assert.equal(rows.length, 1) // the eval itself still ran and was recorded
   })
 
-  it('should exit 3 and not write results when the golden set is missing', async () => {
+  it('should exit 1 and not write results when the golden set is missing', async () => {
     const res = await evaluateAndCompare()
 
-    assert.equal(res.code, 3)
+    assert.equal(res.code, 1)
     await assert.rejects(() => fs.access(path.join(runsDir, 'result.jsonl')))
   })
 

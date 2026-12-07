@@ -8,7 +8,6 @@ import {
   metricsFor,
   relevantHitsAtRank
 } from '../../lib/metrics.js'
-import { mean, round } from '../../lib/util.js'
 
 function mkChunks(...ids) {
   return ids.map((id) => ({ ids: [id], text: '' }))
@@ -45,7 +44,7 @@ describe('metrics', () => {
   })
 
   it('should return 0.651 for ndcgAtK when relevant docs are at ranks 2 and 4 of 5', () => {
-    assert.equal(round(ndcgAtK(REL, RET, 5), 3), 0.651)
+    assert.equal(Number(ndcgAtK(REL, RET, 5).toFixed(3)), 0.651)
   })
 
   it('should return all four correct metric values from metricsFor', () => {
@@ -54,7 +53,7 @@ describe('metrics', () => {
     assert.equal(m.recall_at_k, 1.0)
     assert.equal(m.mrr, 0.5)
     assert.equal(m.hit_rate_at_k, 1)
-    assert.equal(round(m.ndcg_at_k, 3), 0.651)
+    assert.equal(Number(m.ndcg_at_k.toFixed(3)), 0.651)
   })
 
   describe('when no relevant doc is in top-k', () => {
@@ -129,7 +128,7 @@ describe('metrics', () => {
   })
 
   it('should credit a duplicated relevant doc at its best rank for ndcgAtK', () => {
-    assert.equal(round(ndcgAtK(['a'], mkChunks('x', 'a', 'a'), 3), 3), 0.631)
+    assert.equal(Number(ndcgAtK(['a'], mkChunks('x', 'a', 'a'), 3).toFixed(3)), 0.631)
     assert.equal(ndcgAtK(['a'], mkChunks('a', 'a', 'b'), 3), 1)
   })
 
@@ -140,22 +139,6 @@ describe('metrics', () => {
     assert.equal(recallAtK(rel, ret, 2), 2 / 3)
   })
 
-  describe('when rounding', () => {
-    it('should be deterministic on exact halves', () => {
-      assert.equal(round(0.005, 2), 0.01)
-      assert.equal(round(0.125, 2), 0.13)
-      assert.equal(round(0.651, 3), 0.651)
-    })
-
-    it('should be symmetric for negatives and never produce -0', () => {
-      assert.equal(round(-0.005, 2), -0.01)
-      assert.equal(round(-0.015, 2), -0.02)
-      assert.equal(round(-0.025, 2), -0.03)
-      assert.ok(!Object.is(round(-0.004, 2), -0))
-      assert.equal(round(-0.004, 2), 0)
-    })
-  })
-
   describe('when the relevant set is empty', () => {
     it('should return 0 for recallAtK', () => {
       assert.equal(recallAtK([], mkChunks('a'), 5), 0)
@@ -163,10 +146,6 @@ describe('metrics', () => {
 
     it('should return 0 for ndcgAtK', () => {
       assert.equal(ndcgAtK([], mkChunks('a'), 5), 0)
-    })
-
-    it('should return 0 for mean of an empty array', () => {
-      assert.equal(mean([]), 0)
     })
   })
 
@@ -188,7 +167,7 @@ describe('metrics', () => {
       })
 
       it('should use the rank of the matched alternate for ndcgAtK', () => {
-        assert.equal(round(ndcgAtK(rel, ret, 5), 3), round(1 / Math.log2(3), 3))
+        assert.equal(ndcgAtK(rel, ret, 5).toFixed(3), (1 / Math.log2(3)).toFixed(3))
       })
     })
 
@@ -245,7 +224,7 @@ describe('metrics', () => {
       const rel = [['a1', 'a2']]
       const ret = mkChunks('x', 'a2', 'y', 'a1', 'z')
 
-      assert.equal(round(ndcgAtK(rel, ret, 5), 6), round(1 / Math.log2(3), 6))
+      assert.equal(ndcgAtK(rel, ret, 5).toFixed(6), (1 / Math.log2(3)).toFixed(6))
     })
 
     describe('with mixed plain ids and OR-groups', () => {
@@ -265,7 +244,7 @@ describe('metrics', () => {
         const dcg = 1 + 1 / Math.log2(3)
 
         assert.equal(recallAtK(rel, ret, 5), 1)
-        assert.equal(round(ndcgAtK(rel, ret, 5), 3), round(dcg / idcg, 3))
+        assert.equal(ndcgAtK(rel, ret, 5).toFixed(3), (dcg / idcg).toFixed(3))
       })
 
       it('should return recall 1 when both alternates of the OR-group are retrieved alongside a plain hit', () => {
@@ -294,7 +273,7 @@ describe('metrics', () => {
       const idcg = 1 + 1 / Math.log2(3)
 
       assert.equal(recallAtK(rel, ret, 5), 1)
-      assert.equal(round(ndcgAtK(rel, ret, 5), 3), round(dcg / idcg, 3))
+      assert.equal(ndcgAtK(rel, ret, 5).toFixed(3), (dcg / idcg).toFixed(3))
     })
 
     it('should not double-count when one slot contains both alternates of the same group', () => {

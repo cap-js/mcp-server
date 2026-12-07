@@ -171,6 +171,25 @@ Configure the second lookup target with separate settings.
       assert.deepEqual(result[0].ids, [source('#empty')])
     })
 
+    it('should select missing question/source pairs including stale OR-group alternates', async () => {
+      const missing = source("#missing'quoted")
+      const questions = [
+        { id: 'q1', relevant_doc_ids: [source('#empty'), missing] },
+        { id: 'q2', relevant_doc_ids: [[source('#deep'), missing]] }
+      ]
+      const original = structuredClone(questions)
+
+      const result = await preflight(questions, sourceDb)
+
+      assert.equal(result.length, 2)
+      assert.equal(result[0].question, 'q1')
+      assert.equal(result[0].doc_id, missing)
+      assert.equal(result[1].question, 'q2')
+      assert.equal(result[1].doc_id, missing)
+      assert.deepEqual(questions, original)
+      assert.deepEqual(await preflight([], sourceDb), [])
+    })
+
     it('should resolve duplicate legacy titles using the stored body', async () => {
       const result = await resolveIds(
         ['## Lookup\n\nConfigure the second lookup target with separate settings.'],

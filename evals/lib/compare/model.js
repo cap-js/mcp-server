@@ -1,5 +1,4 @@
 import { METRIC_KEYS } from '../config.js'
-import { round } from '../util.js'
 
 // Escape text for HTML text content AND quoted attribute values (prevent
 // `<` injection and `"`/`'` attribute break-out).
@@ -49,14 +48,16 @@ export function buildPerQuestionModel(runs) {
       const vals = []
       for (const m of metricsByRun) {
         const qm = m.get(id)
-        vals.push(qm ? round(qm[key], 3) : null)
+        vals.push(qm ? Number(qm[key].toFixed(3)) : null)
       }
       series[key] = vals
       const present = vals.filter((v) => v !== null)
-      avg[key] = present.length ? round(present.reduce((s, v) => s + v, 0) / present.length, 3) : 0
+      avg[key] = present.length
+        ? Number((present.reduce((sum, value) => sum + value, 0) / present.length).toFixed(3))
+        : 0
       const b = baseMetrics.get(id)
       const last = vals.length ? vals[vals.length - 1] : null
-      delta[key] = b && last != null ? round(last - b[key], 3) : null
+      delta[key] = b && last != null ? Number((last - b[key]).toFixed(3)) : null
     }
     return { id, question: textById.get(id) || '', series, avg, delta }
   })

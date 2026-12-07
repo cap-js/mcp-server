@@ -6,8 +6,7 @@ set** with human-authored relevance labels, computes standard IR metrics by pure
 arithmetic, compares against a stored baseline, applies gate thresholds, and emits a
 machine-readable JSON report plus a human console summary.
 
-See [`METRICS.md`](./METRICS.md) for metric definitions, the stable-identifier scheme,
-and the determinism guarantees.
+See [`METRICS.md`](./METRICS.md) for external metric definitions and implementation details.
 
 ## Folder structure
 
@@ -18,10 +17,9 @@ evals/
     compare.js         #   `npm run evals:compare` → compare()
   lib/                 # implementation (imported by the tests and the bin/ entries)
     config.js          #   CONFIG (edit here) + metric key/label constants
-    util.js            #   generic helpers: readJsonOrNull, round, mean
-    golden.js          #   golden set: loadGolden, validateGolden, preflight
+    golden.js          #   golden set: validateGolden, preflight
     index.js           #   evaluate() + evaluateAndCompare() — orchestration
-    store.js           #   result.jsonl read/append (cap to keepRuns) + baseline + makeRunId
+    store.js           #   result.jsonl read/append (cap to keepRuns) + baseline
     report.js          #   pure core: buildReport, diagnose
     metrics.js         #   pure metric math (Recall@K, MRR, Hit-Rate@K, nDCG@K)
     retrieval/         #   corpus ingestion + search
@@ -37,7 +35,7 @@ evals/
     golden-set.json    #   frozen { id, question, relevant_doc_ids }; relevance authored once
   docs/
     README.md          #   this file
-    METRICS.md         #   metric definitions + stable-ID scheme + determinism
+    METRICS.md         #   external metric definitions + implementation details
   runs/                # transient run output (git-ignored; created on demand)
     result.jsonl       #   one JSON run report per line; capped to keepRuns (newest kept)
     compare.html       #   metric-trend dashboard (or compare.md if compareFormat=md)
@@ -149,6 +147,12 @@ object, shallow-merged over `CONFIG`; overrides win last).
 | `output.compareFormat` | `html` | `evals:compare` output: `html` (charts) or `md` (tables). |
 
 All configuration is edited in `CONFIG`.
+
+`resolveConfig()` merges overrides and derives `output.resultsPath` once for each
+operation. Run IDs are ISO timestamps with millisecond precision. Invalid JSON
+or invalid run records in the results file cause an error; blank lines are ignored.
+Golden-set preflight uses a SQLite `SELECT` with `json_each` and `NOT EXISTS`
+to return missing question/source pairs directly.
 
 ### Useful configs
 

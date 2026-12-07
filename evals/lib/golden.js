@@ -1,13 +1,3 @@
-import cds from '@sap/cds'
-import { readJsonOrNull } from './util.js'
-
-const { SELECT } = cds.ql
-
-// Load the golden set from disk, or null when the file does not exist.
-export async function loadGolden(p) {
-  return readJsonOrNull(p)
-}
-
 // Structural validation of the golden set. Returns human-readable problem
 // strings ([] = valid); catches malformed labels that would crash the run or
 // silently skew scoring.
@@ -55,12 +45,15 @@ export async function preflight(goldenQuestions, sourceDb) {
       (Array.isArray(e) ? e : [e]).map((doc_id) => ({ question: q.id, doc_id }))
     )
   )
-  const allIds = [...new Set(pairs.map((p) => p.doc_id))]
-  const found = await sourceDb.run(
-    SELECT('source')
-      .from('SourceDocs')
-      .where({ source: { in: allIds } })
+  return sourceDb.run(
+    `SELECT json_extract(expected.value, '$.question') AS question,
+            json_extract(expected.value, '$.doc_id') AS doc_id
+       FROM json_each(?) AS expected
+      WHERE NOT EXISTS (
+        SELECT 1 FROM SourceDocs
+         WHERE source = json_extract(expected.value, '$.doc_id')
+      )
+      ORDER BY expected.key`,
+    [JSON.stringify(pairs)]
   )
-  const foundSources = new Set(found.map((r) => r.source))
-  return pairs.filter((p) => !foundSources.has(p.doc_id))
 }

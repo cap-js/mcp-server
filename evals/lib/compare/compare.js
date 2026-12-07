@@ -1,29 +1,20 @@
 /* eslint-disable no-console */
 import path from 'path'
 import fs from 'fs/promises'
-import { CONFIG } from '../config.js'
-import { readRuns, sortByRunId } from '../store.js'
+import { resolveConfig } from '../config.js'
+import { readRuns } from '../store.js'
 import { renderHtml } from './html.js'
 import { renderMarkdownCompare } from './md.js'
 
-async function collectRuns(cfg) {
-  return sortByRunId(await readRuns(cfg))
-}
-
 export async function compare({ config } = {}) {
-  const cfg = {
-    ...CONFIG,
-    ...config,
-    gates: { ...CONFIG.gates, ...config?.gates },
-    output: { ...CONFIG.output, ...config?.output }
-  }
-  const runs = await collectRuns(cfg)
+  const cfg = resolveConfig(config)
+  const runs = await readRuns(cfg)
 
   if (runs.length === 0) {
     console.error(
       `No runs found under ${path.relative(process.cwd(), cfg.output.runsDir)}. Run the eval first.`
     )
-    return { code: 3 }
+    return { code: 1 }
   }
 
   const fmt = cfg.output.compareFormat // 'html' | 'md' (validated in config)

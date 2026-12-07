@@ -1,5 +1,4 @@
 import { METRIC_KEYS, METRIC_LABEL } from '../config.js'
-import { round } from '../util.js'
 import {
   buildPerQuestionModel,
   buildRanks,
@@ -123,7 +122,7 @@ const PQ_SCRIPT = `
         KEYS.forEach(function(k){
           var base=(q.series[k]||[])[idxBase];
           var last=(q.series[k]||[])[(q.series[k]||[]).length-1];
-          d[k]=(base!=null&&last!=null)?Math.round((last-base)*1000)/1000:null;
+          d[k]=(base!=null&&last!=null)?Number((last-base).toFixed(3)):null;
         });
         q.delta=d;
       }
@@ -363,7 +362,7 @@ function renderRunDetails(r, runRanks, baselinePqMap) {
         const v = q.metrics[k] ?? 0
         let delta = ''
         if (baseM != null && baseM[k] != null) {
-          const d = round(v - baseM[k], 3)
+          const d = Number((v - baseM[k]).toFixed(3))
           if (d > 0) delta = `<span class="d"> ▲+${d.toFixed(3)}</span>`
           else if (d < 0) delta = `<span class="d"> ▼−${Math.abs(d).toFixed(3)}</span>`
         }
@@ -439,7 +438,7 @@ function renderRunDetails(r, runRanks, baselinePqMap) {
 
   function renderDelta(v, baseV){
     if(baseV==null) return '';
-    var d=Math.round((v-baseV)*1000)/1000;
+    var d=Number((v-baseV).toFixed(3));
     if(d>0) return ' <span class="d">▲+'+d.toFixed(3)+'</span>';
     if(d<0) return ' <span class="d">▼−'+Math.abs(d).toFixed(3)+'</span>';
     return '';

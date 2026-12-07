@@ -66,43 +66,36 @@ describe('compare', () => {
   const config = () => ({ output: { runsDir } })
 
   describe('when there are no runs', () => {
-    it('should exit 3 and not write a compare file', async () => {
+    it('should exit 1 and not write a compare file', async () => {
       const res = await compare({ config: config() })
 
-      assert.equal(res.code, 3)
+      assert.equal(res.code, 1)
       await assert.rejects(() => fs.access(path.join(runsDir, 'compare.html')))
     })
   })
 
   describe('with corrupt or malformed data in result.jsonl', () => {
-    it('should skip corrupt and blank lines and process valid entries', async () => {
+    it('should reject corrupt JSON instead of hiding it', async () => {
       const p = path.join(runsDir, 'result.jsonl')
       await fs.writeFile(
         p,
         JSON.stringify(fakeReport('2026-07-30T10:00:00Z_ok')) + '\n\nnot-json\n'
       )
 
-      const res = await compare({ config: config() })
-
-      assert.equal(res.runs, 1)
+      await assert.rejects(() => compare({ config: config() }), SyntaxError)
+      await assert.rejects(() => fs.access(path.join(runsDir, 'compare.html')))
     })
 
-    it('should skip valid JSON lines that are not run report objects', async () => {
+    it('should reject valid JSON that is not a run report', async () => {
       const p = path.join(runsDir, 'result.jsonl')
-      await fs.writeFile(
-        p,
-        [
-          JSON.stringify(fakeReport('2026-07-30T10:00:00Z_ok')),
-          '123',
-          '"a string"',
-          '{"run_id":"x"}',
-          '{"aggregate":{}}'
-        ].join('\n') + '\n'
-      )
-
-      const res = await compare({ config: config() })
-
-      assert.equal(res.runs, 1)
+      for (const invalid of ['123', '"a string"', 'null', '{"run_id":"x"}', '{"aggregate":{}}']) {
+        await fs.writeFile(
+          p,
+          `${JSON.stringify(fakeReport('2026-07-30T10:00:00Z_ok'))}\n${invalid}\n`
+        )
+        await assert.rejects(() => compare({ config: config() }), /Invalid run report.*:2/)
+      }
+      await assert.rejects(() => fs.access(path.join(runsDir, 'compare.html')))
     })
   })
 

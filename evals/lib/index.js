@@ -1,9 +1,10 @@
 /* eslint-disable no-console */
 import path from 'path'
-import { CONFIG } from './config.js'
+import fs from 'fs/promises'
+import { resolveConfig } from './config.js'
 import { buildReport } from './report.js'
-import { loadGolden, validateGolden, preflight } from './golden.js'
-import { appendRun, readRuns, baselineRun, makeRunId } from './store.js'
+import { validateGolden, preflight } from './golden.js'
+import { appendRun, readRuns, baselineRun } from './store.js'
 import { sourceDbRuntime } from './retrieval/createSourceDb/createSourceDb.js'
 import {
   retrievalRuntime,
@@ -19,12 +20,7 @@ export async function evaluate({
   label = '',
   capire_version = 'unknown'
 } = {}) {
-  const cfg = {
-    ...CONFIG,
-    ...config,
-    gates: { ...CONFIG.gates, ...config?.gates },
-    output: { ...CONFIG.output, ...config?.output }
-  }
+  const cfg = resolveConfig(config)
 
   // Only compare against runs with the same evaluation dimensions (K + golden
   // set); a baseline from a different config makes deltas meaningless. A pinned
@@ -58,7 +54,7 @@ export async function evaluate({
     baseline,
     gates: cfg.gates
   })
-  const run_id = makeRunId()
+  const run_id = new Date().toISOString()
   const full = { run_id, ...report }
 
   const { path: resultsFile, total } = await appendRun(cfg, full)
@@ -79,19 +75,24 @@ export async function evaluate({
 // Entry point for `npm run evals`: sweep all embedding subdirs under
 // cfg.embeddingsDir, then build the comparison report.
 export async function evaluateAndCompare() {
-  const cfg = CONFIG
+  const cfg = resolveConfig()
 
-  const golden = await loadGolden(cfg.goldenSet)
+  let golden
+  try {
+    golden = JSON.parse(await fs.readFile(cfg.goldenSet, 'utf8'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
   if (!golden || !Array.isArray(golden.questions)) {
     console.error(`Golden set missing or malformed at ${cfg.goldenSet}`)
-    return { code: 3 }
+    return { code: 1 }
   }
   const problems = validateGolden(golden.questions)
   if (problems.length > 0) {
     console.error(
       `Golden set at ${cfg.goldenSet} has ${problems.length} problem(s): ${JSON.stringify(problems)}`
     )
-    return { code: 3 }
+    return { code: 1 }
   }
 
   const sourceDb = await sourceDbRuntime.createSourceDb()
@@ -131,7 +132,7 @@ export async function evaluateAndCompare() {
     await compare()
   } catch (err) {
     console.error(`(compare step failed: ${err.message})`)
-    if (code === 0) code = 3
+    if (code === 0) code = 1
   }
 
   return { code }

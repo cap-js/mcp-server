@@ -1,5 +1,4 @@
 import { metricsFor, relevantHitsAtRank } from './metrics.js'
-import { mean, round } from './util.js'
 import { METRIC_KEYS } from './config.js'
 
 // Normalise an authored relevant_doc_ids list into groups (string[][]). A
@@ -24,10 +23,10 @@ export function buildReport({ config, perQuestionRaw, baseline, gates }) {
         retrieved_ids: q.retrievedIds.slice(0, k),
         relevant_hits_at_rank: relevantHitsAtRank(groups, q.retrievedIds, k),
         metrics: {
-          recall_at_k: round(m.recall_at_k, 3),
-          mrr: round(m.mrr, 3),
+          recall_at_k: Number(m.recall_at_k.toFixed(3)),
+          mrr: Number(m.mrr.toFixed(3)),
           hit_rate_at_k: m.hit_rate_at_k,
-          ndcg_at_k: round(m.ndcg_at_k, 3)
+          ndcg_at_k: Number(m.ndcg_at_k.toFixed(3))
         },
         _full: m // full precision for aggregation; stripped before serialize
       }
@@ -39,11 +38,16 @@ export function buildReport({ config, perQuestionRaw, baseline, gates }) {
   const baseAgg = baseline ? baseline.aggregate : null
   const gated_failures = []
   for (const key of METRIC_KEYS) {
-    const value = round(mean(per_question.map((q) => q._full[key])), 2)
+    const mean = per_question.length
+      ? per_question.reduce((sum, question) => sum + question._full[key], 0) / per_question.length
+      : 0
+    const value = Number(mean.toFixed(2))
     const gate = key in gates ? gates[key] : null
     const baselineVal = baseAgg && baseAgg[key] != null ? baseAgg[key].value : null
     const delta =
-      baselineVal === null || baselineVal === undefined ? null : round(value - baselineVal, 2)
+      baselineVal === null || baselineVal === undefined
+        ? null
+        : Number((value - baselineVal).toFixed(2))
     let status
     if (gate === null || gate === undefined) status = 'info'
     else if (value >= gate) status = 'pass'
