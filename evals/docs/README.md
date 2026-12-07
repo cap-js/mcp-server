@@ -27,7 +27,7 @@ evals/
     retrieval/         #   corpus ingestion + search
       retrieval.js     #     makeSearchDocsRunner, retrieveAll, findEmbeddingDirs, readCapireVersion
       ids.js           #     parse doc id (the Source: URL) from a chunk's first line
-      createSourceDb/  #     pipeline to build chunk embeddings from capire source docs
+      createSourceDb/  #     source index built with lib/capireEmbeddings/chunker
     compare/           #   comparison report
       compare.js       #     compare(): orchestrate read runs → render → write file
       model.js         #     shared view-model + cell formatters (HTML + Markdown)
@@ -85,6 +85,52 @@ chunk embeddings + model and never re-fetches the corpus during a run (that woul
 determinism). So the cache (`embeddings/code-chunks.*` and the ONNX model under
 `models/`) **must already exist**: on a fresh checkout, run any `search_docs` query once
 (online) to populate it, then all eval runs work against that frozen snapshot.
+
+### Source index
+
+`createSourceDb()` uses the shared pipeline in
+`lib/capireEmbeddings/chunker/pipeline.js`. It builds an in-memory SQLite index
+for document-ID resolution. The index contains source URLs, heading paths,
+titles, transformed bodies, and their embeddings.
+
+The source-index configuration sets `maxHeadingDepth: Infinity`,
+`minTokens: 0`, and `maxTokens: Infinity`.
+It uses `measure: () => 1` because source indexing has no chunk token limit.
+The builder calls the shared pipeline once with these additional options:
+
+```js
+runPipeline(text, {
+  ...config,
+  skipStages: ['mergeSections', 'filter'],
+  preserveEmptySections: true
+})
+```
+
+`skipStages` supports `mergeSections` and `filter`. Skipping these stages keeps
+each heading's source URL and retains duplicate bodies and release content.
+`preserveEmptySections` retains empty sections through parsing, transformation,
+and packing. Validation permits empty body strings but still requires source
+metadata and enforces token limits. The builder maps the returned chunks directly
+to database rows for golden-set preflight and legacy document-ID lookup.
+
+Both options are disabled by default. Preserving empty sections alone does not
+prevent the merge or filter stage from removing them.
+
+The builder reads `evals/lib/retrieval/createSourceDb/llms-full.txt` when present.
+Otherwise, it downloads the current Capire documentation. For repeatable
+comparisons, keep this snapshot fixed together with the embedding bundles and
+model settings. Programmatic callers can supply the snapshot as
+`createSourceDb({ text })`.
+
+The former evaluation-only text patches have been removed. Source indexing now
+uses the same parser and transformations as embedding generation.
+
+`ids.test.js` also tests the shared pipeline, SQLite source index, golden-set
+preflight, and legacy title/body lookup together. Run the focused checks with:
+
+```sh
+npm test -- evals/tests/unit/ids.test.js tests/markdownEmbeddings/pipeline.test.js
+```
 
 ## Configuration
 

@@ -6,7 +6,7 @@ import {
   HTML_ANY_DIV_OPEN,
   COLS_DIV_OPEN,
   JAVA_NODE_DIV_OPEN
-} from './createSourceDb/pipeline/stages/04-parse-blocks.js'
+} from '../../../lib/capireEmbeddings/chunker/utils.js'
 
 const { SELECT } = cds.ql
 
