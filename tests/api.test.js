@@ -23,6 +23,13 @@ describe('public JavaScript API', () => {
     )
   })
 
+  it('should expose package.json so tools can read the installed version', () => {
+    // e.g. `cds version` resolves '@cap-js/mcp-server/package.json' of a global install
+    const pkg = require('@cap-js/mcp-server/package.json')
+    assert.equal(pkg.name, '@cap-js/mcp-server')
+    assert.equal(typeof pkg.version, 'string')
+  })
+
   it('should reject imports of private implementation paths', async () => {
     await assert.rejects(import('@cap-js/mcp-server/lib/calculateEmbeddings.js'), {
       code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'

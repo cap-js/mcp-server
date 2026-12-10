@@ -22,7 +22,8 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./lib/api.js"
+    ".": "./lib/api.js",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "generate-cap-embeddings": "node index.js createCapireEmbeddings",
