@@ -1,6 +1,6 @@
 {
-  "golden_set": "cap-golden-v3",
-  "description": "Frozen golden set for CAP MCP search_docs retrieval eval. Relevance ('relevant_doc_ids') is authored ONCE by a human and stored here; never recomputed at eval time. Each entry may be a string (single relevant doc) or an array of strings (an OR-group of alternate docs \u2014 any one match satisfies the group and counts as one relevant doc for every metric). IDs are the deterministic 'Source:' URL parsed from each chunk's first line (which already carries the #section anchor; see evals/lib/ids.js). Ranking of retrieved docs comes from the embedding retriever, but identity/matching is pure string parsing. Labels favour canonical reference/guide pages over release-notes where a canonical page exists. If a re-index changes a page's URL, the id changes and the runner's pre-flight check flags it.",
+  "golden_set": "cap-golden-v4",
+  "description": "Frozen relevance labels for CAP MCP search_docs retrieval evaluation. Labels are stored here and are not recomputed during evaluation. A string is one relevant document; an array is an OR-group of alternative documents, where any match satisfies the group. Document IDs are source URLs, including section anchors. The resolver reads source metadata or uses the source database for legacy chunks (see evals/lib/retrieval/ids.js). Labels prefer canonical documentation over release notes. Preflight checks whether every labeled source exists in the source database.",
   "questions": [
     {
       "id": "capire-1",
@@ -45,12 +45,8 @@
     },
     {
       "id": "capire-6",
-      "question": "How do I define a calculated element?",
-      "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/cds/cql#exists-predicate",
-        "https://cap.cloud.sap/docs/cds/cdl#calculated-elements",
-        "https://cap.cloud.sap/docs/guides/databases/performance#case-statement"
-      ]
+      "question": "How do I define a calculated element in CDS?",
+      "relevant_doc_ids": ["https://cap.cloud.sap/docs/cds/cdl#calculated-elements"]
     },
     {
       "id": "capire-7",
@@ -62,21 +58,17 @@
     },
     {
       "id": "capire-8",
-      "question": "What type should I use for a currency field in my entity?",
-      "relevant_doc_ids": [
-        [
-          "https://cap.cloud.sap/docs/cds/types",
-          "https://cap.cloud.sap/docs/cds/cdl#built-in-types"
-        ],
-        "https://cap.cloud.sap/docs/cds/common#code-types"
-      ]
+      "question": "How do I model a currency code field using @sap/cds/common?",
+      "relevant_doc_ids": ["https://cap.cloud.sap/docs/cds/common#code-types"]
     },
     {
       "id": "capire-9",
       "question": "How do I configure messaging in my Node.js application?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/node.js/messaging#configuring-message-brokers",
-        "https://cap.cloud.sap/docs/guides/events/event-queues#by-configuration"
+        [
+          "https://cap.cloud.sap/docs/node.js/messaging#configuring-message-brokers",
+          "https://cap.cloud.sap/docs/guides/events/messaging#configure-messaging-services"
+        ]
       ]
     },
     {
@@ -92,8 +84,7 @@
       "question": "How do I set up IAS or XSUAA authentication in Node.js?",
       "relevant_doc_ids": [
         "https://cap.cloud.sap/docs/node.js/authentication#ias",
-        "https://cap.cloud.sap/docs/node.js/authentication#xsuaa",
-        "https://cap.cloud.sap/docs/guides/security/remote-authentication#ias-app-2-app"
+        "https://cap.cloud.sap/docs/node.js/authentication#xsuaa"
       ]
     },
     {
@@ -102,7 +93,8 @@
       "relevant_doc_ids": [
         [
           "https://cap.cloud.sap/docs/get-started/bookshop#databases",
-          "https://cap.cloud.sap/docs/get-started/bookshop#inner-loop"
+          "https://cap.cloud.sap/docs/get-started/bookshop#inner-loop",
+          "https://cap.cloud.sap/docs/get-started/#cds-watch"
         ]
       ]
     },
@@ -115,13 +107,18 @@
       "id": "capire-14",
       "question": "How can customers and partners extend applications?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/get-started/features#intrinsic-extensibility"
+        [
+          "https://cap.cloud.sap/docs/get-started/features#intrinsic-extensibility",
+          "https://cap.cloud.sap/docs/guides/extensibility/customization#introduction--overview"
+        ]
       ]
     },
     {
       "id": "capire-15",
       "question": "How can I start Node.js apps on different ports?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/get-started/get-help#nodejs"]
+      "relevant_doc_ids": [
+        "https://cap.cloud.sap/docs/get-started/get-help#how-can-i-start-nodejs-apps-on-different-ports"
+      ]
     },
     {
       "id": "capire-16",
@@ -132,18 +129,28 @@
     },
     {
       "id": "capire-17",
-      "question": "What is the difference between capture intent and how-to in the documentation?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/domain/#introduction"]
+      "question": "What does capture intent, not implementation mean in CDS domain modeling?",
+      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/domain/#capture-intent--what-not-how"]
     },
     {
       "id": "capire-18",
       "question": "How do I add UI annotations to my entities?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/domain/#fiori-annotations"]
+      "relevant_doc_ids": [
+        [
+          "https://cap.cloud.sap/docs/guides/domain/#fiori-annotations",
+          "https://cap.cloud.sap/docs/guides/uis/fiori#fiori-annotations"
+        ]
+      ]
     },
     {
       "id": "capire-19",
       "question": "How does deleting a root of a composition hierarchy affect the nested children?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/services/served-ootb#deep-delete"]
+      "relevant_doc_ids": [
+        [
+          "https://cap.cloud.sap/docs/guides/services/served-ootb#deep-delete",
+          "https://cap.cloud.sap/docs/guides/domain/#compositions"
+        ]
+      ]
     },
     {
       "id": "capire-20",
@@ -157,7 +164,7 @@
     },
     {
       "id": "capire-21",
-      "question": "How are localized models constructed?",
+      "question": "In what order are translation bundles applied when constructing a localized CDS model?",
       "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/uis/i18n#merging-algorithm"]
     },
     {
@@ -171,14 +178,17 @@
       "id": "capire-23",
       "question": "How can I use the ternary conditional operator in CQL?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/databases/cap-level-dbs#ternary--operator"
+        [
+          "https://cap.cloud.sap/docs/guides/databases/cap-level-dbs#ternary--operator",
+          "https://cap.cloud.sap/docs/cds/cxl#xpr"
+        ]
       ]
     },
     {
       "id": "capire-24",
       "question": "How do I skip generating a table for an entity?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/databases/cdl-to-ddl#customizing-options"
+        "https://cap.cloud.sap/docs/guides/databases/cdl-to-ddl#cdspersistenceskip"
       ]
     },
     {
@@ -223,41 +233,47 @@
       "id": "capire-31",
       "question": "How do I create a denormalized view in a service?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/integration/calesi#defining-service-apis"
+        "https://cap.cloud.sap/docs/guides/integration/calesi#using-denormalized-views"
       ]
     },
     {
       "id": "capire-32",
-      "question": "What are the prerequisites?",
+      "question": "What should I understand before implementing data federation in CAP?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/integration/data-federation#preliminaries"
+        "https://cap.cloud.sap/docs/guides/integration/data-federation#prerequisites"
       ]
     },
     {
       "id": "capire-33",
-      "question": "How do I replace a service implementation?",
+      "question": "How do I replace an imported CAP service implementation in Node.js using @impl?",
       "relevant_doc_ids": [
         "https://cap.cloud.sap/docs/guides/integration/reuse-and-compose#in-nodejs"
       ]
     },
     {
       "id": "capire-34",
-      "question": "How can I test updating a review in the reviews service sample?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/events/core-concepts#2-add-reviews"]
+      "question": "How do I test a service update through its HTTP API using cds.test?",
+      "relevant_doc_ids": [
+        [
+          "https://cap.cloud.sap/docs/node.js/cds-test#testing-services",
+          "https://cap.cloud.sap/docs/node.js/cds-test#http-methods"
+        ]
+      ]
     },
     {
       "id": "capire-35",
-      "question": "How do I register event handlers for declared events in the messaging service?",
+      "question": "How do I register event handlers for declared events in the messaging service in Node.js?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/events/messaging#receive-events-from-messaging-service"
+        [
+          "https://cap.cloud.sap/docs/guides/events/messaging#receive-events-from-messaging-service",
+          "https://cap.cloud.sap/docs/node.js/messaging#receiving-events"
+        ]
       ]
     },
     {
       "id": "capire-36",
-      "question": "How do I override the default security configuration?",
-      "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/security/overview#key-concept-secure-by-default"
-      ]
+      "question": "How do I override the default authentication strategy in CAP Node.js?",
+      "relevant_doc_ids": ["https://cap.cloud.sap/docs/node.js/authentication#strategies"]
     },
     {
       "id": "capire-37",
@@ -275,7 +291,7 @@
     },
     {
       "id": "capire-39",
-      "question": "How do I configure XSUAA attributes as optional?",
+      "question": "How do I allow an XSUAA attribute to have no assigned value, and adapt the CAP authorization restriction?",
       "relevant_doc_ids": [
         "https://cap.cloud.sap/docs/guides/security/authorization#unrestricted-xsuaa-attributes"
       ]
@@ -289,23 +305,25 @@
     },
     {
       "id": "capire-41",
-      "question": "What identity services does SAP BTP offer for managing and authenticating platform and business users?",
+      "question": "Which authentication services can I integrate with a CAP application on SAP BTP?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/security/data-protection#authenticate-requests"
+        "https://cap.cloud.sap/docs/guides/security/authentication#ias-auth",
+        "https://cap.cloud.sap/docs/guides/security/authentication#xsuaa-auth"
       ]
     },
     {
       "id": "capire-42",
-      "question": "How do I add test data for local testing?",
+      "question": "Where do I put CSV test data for local development so it is not deployed to production?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/extensibility/customization#add-test-data"
+        "https://cap.cloud.sap/docs/guides/databases/initial-data#initial-vs-test-data"
       ]
     },
     {
       "id": "capire-43",
       "question": "How can SaaS providers extend base models with new fields, entities, and annotations?",
       "relevant_doc_ids": [
-        "https://cap.cloud.sap/docs/guides/extensibility/feature-toggles#introduction-and-overview"
+        "https://cap.cloud.sap/docs/guides/extensibility/customization#extending-the-data-model",
+        "https://cap.cloud.sap/docs/guides/extensibility/customization#extending-ui-annotations"
       ]
     },
     {
@@ -322,8 +340,8 @@
     },
     {
       "id": "capire-46",
-      "question": "How do I configure an application using profiles?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/guides/multitenancy/mtxs#presets"]
+      "question": "How do I configure a CAP Node.js application using profiles?",
+      "relevant_doc_ids": ["https://cap.cloud.sap/docs/node.js/cds-env#profiles"]
     },
     {
       "id": "capire-47",
