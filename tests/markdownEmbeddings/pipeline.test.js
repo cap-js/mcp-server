@@ -1311,6 +1311,126 @@ describe('pipeline — focused fixture tests', () => {
     maxTokens: 1152,
     measure: mockMeasure
   }
+  describe('when configuring optional stages', () => {
+    const text = [
+      '# Root',
+      '> Source: /docs/root',
+      '## Empty',
+      '> Source: /docs/root#empty',
+      '## First',
+      '> Source: /docs/root#first',
+      'Shared body for separate source anchors.',
+      '## Second',
+      '> Source: /docs/root#second',
+      'Shared body for separate source anchors.',
+      '## Decoration',
+      '> Source: /docs/root#decoration',
+      '<br/>',
+      '## Release',
+      '> Source: /docs/releases/fixture',
+      'Release body retained for source lookup.'
+    ].join('\n\n')
+    const sourceConfig = {
+      ...configP,
+      maxHeadingDepth: Infinity,
+      maxTokens: Infinity,
+      measure: () => 1,
+      skipStages: ['mergeSections', 'filter'],
+      preserveEmptySections: true
+    }
+
+    it('should retain original source metadata and empty bodies for source indexing', () => {
+      const chunks = runPipeline(text, sourceConfig)
+
+      assert.strictEqual(chunks.length, 6)
+      assert.deepStrictEqual(
+        chunks.map((chunk) => [chunk.source, chunk.heading]),
+        [
+          ['https://cap.cloud.sap/docs/root', '# Root'],
+          ['https://cap.cloud.sap/docs/root#empty', '## Empty'],
+          ['https://cap.cloud.sap/docs/root#first', '## First'],
+          ['https://cap.cloud.sap/docs/root#second', '## Second'],
+          ['https://cap.cloud.sap/docs/root#decoration', '## Decoration'],
+          ['https://cap.cloud.sap/docs/releases/fixture', '## Release']
+        ]
+      )
+      assert.strictEqual(chunks[1].breadcrumb, 'Root')
+      assert.strictEqual(chunks[1].embeddingBody, '')
+      assert.strictEqual(chunks[1].displayBody, '')
+      assert.strictEqual(chunks[4].embeddingBody, '')
+      assert.strictEqual(chunks[2].embeddingBody, chunks[3].embeddingBody)
+    })
+
+    it('should skip merging independently while retaining the content filter', () => {
+      const chunks = runPipeline(text, { ...configP, skipStages: ['mergeSections'] })
+
+      assert.strictEqual(chunks.length, 1)
+      assert.strictEqual(chunks[0].source, 'https://cap.cloud.sap/docs/root#first')
+      assert.strictEqual(chunks[0].heading, '## First')
+    })
+
+    it('should skip filtering independently while retaining heading merging', () => {
+      const chunks = runPipeline(text, { ...configP, skipStages: ['filter'] })
+
+      assert.strictEqual(chunks.length, 3)
+      assert.match(chunks[0].heading, /Empty[\s\S]*First/)
+      assert.strictEqual(chunks[0].embeddingBody, chunks[1].embeddingBody)
+      assert.strictEqual(chunks[2].source, 'https://cap.cloud.sap/docs/releases/fixture')
+    })
+
+    it('should drop empty sections unless preservation is requested', () => {
+      const chunks = runPipeline(text, { ...sourceConfig, preserveEmptySections: false })
+
+      assert.strictEqual(chunks.length, 3)
+      assert.ok(chunks.every((chunk) => chunk.embeddingBody.length > 0))
+    })
+
+    it('should still filter empty sections when the filter stage is enabled', () => {
+      const chunks = runPipeline(text, { ...sourceConfig, skipStages: ['mergeSections'] })
+
+      assert.strictEqual(chunks.length, 1)
+      assert.strictEqual(chunks[0].source, 'https://cap.cloud.sap/docs/root#first')
+    })
+
+    it('should keep options local to each call and leave the configuration unchanged', () => {
+      const original = { ...sourceConfig, skipStages: [...sourceConfig.skipStages] }
+      runPipeline(text, sourceConfig)
+      const chunks = runPipeline(text, configP)
+
+      assert.strictEqual(chunks.length, 1)
+      assert.match(chunks[0].heading, /Empty[\s\S]*First/)
+      assert.deepStrictEqual(sourceConfig, original)
+    })
+
+    it('should reject missing metadata and undefined bodies even when preserving empty sections', (t) => {
+      t.mock.method(process.stderr, 'write', () => true)
+      const chunk = runPipeline(text, sourceConfig)[0]
+      for (const change of [
+        { source: '' },
+        { embeddingBody: undefined },
+        { displayBody: undefined }
+      ]) {
+        assert.throws(
+          () => stages.validate([{ ...chunk, ...change }], sourceConfig),
+          /failed validation/
+        )
+      }
+      assert.throws(() => stages.validate([chunk], configP), /failed validation/)
+    })
+
+    it('should enforce heading token limits on preserved empty sections', (t) => {
+      t.mock.method(process.stderr, 'write', () => true)
+      assert.throws(
+        () =>
+          runPipeline('# Root\n\n> Source: /docs/root', {
+            ...sourceConfig,
+            maxTokens: 2,
+            measure: (value) => value.length
+          }),
+        /failed validation/
+      )
+    })
+  })
   describe('when cross-stage transform + chunk', () => {
     it('should make split runtime wrappers share one body and carry the label on each embeddingBody', () => {
       const text = [
