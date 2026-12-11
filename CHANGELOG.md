@@ -4,12 +4,6 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 
-## Version 0.1.1 - tbd
-
-### Fixed
-
-- Export `./package.json` so tools can resolve the installed package's metadata, e.g. `cds version` with a globally installed MCP server
-
 ## Version 0.1.0 - 2026-10-26
 
 ### Added
