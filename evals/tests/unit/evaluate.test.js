@@ -225,16 +225,19 @@ describe('evaluate', () => {
   })
 
   it('should diff against the pinned run when baselineRunId is set', async () => {
+    mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-01T00:00:00.000Z') })
     await writeGolden([{ id: 'q-001', question: 'q1', relevant_doc_ids: ['doc-a#0001'] }])
     const r1 = await evaluate({
       golden: await loadGolden(),
       config: baseConfig()
     })
+    mock.timers.tick(1)
     const r2 = await evaluate({
       golden: await loadGolden(),
       config: baseConfig()
     })
 
+    mock.timers.tick(1)
     const r3 = await evaluate({
       golden: await loadGolden(),
       config: baseConfig({ baselineRunId: r2.report.run_id })
