@@ -50,7 +50,7 @@
     },
     {
       "id": "capire-7",
-      "question": "How do I query for Authors that have Books with a specific stock level?",
+      "question": "How do I query for Warehouses that have InventoryItems with a specific stock level?",
       "relevant_doc_ids": [
         "https://cap.cloud.sap/docs/cds/cxl#exists-infix-filter",
         "https://cap.cloud.sap/docs/cds/cxl#in-exists-predicates"
@@ -59,7 +59,10 @@
     {
       "id": "capire-8",
       "question": "How do I model a currency code field using @sap/cds/common?",
-      "relevant_doc_ids": ["https://cap.cloud.sap/docs/cds/common#code-types"]
+      "relevant_doc_ids": [
+        "https://cap.cloud.sap/docs/cds/common#code-types",
+        "https://cap.cloud.sap/docs/guides/protocols/odata#currencies-and-units-of-measure"
+      ]
     },
     {
       "id": "capire-9",
