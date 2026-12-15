@@ -20,8 +20,7 @@ const helpText = `Usage: cds-mcp [options] [tool] [args...]
 Options:
   -h, --help                 Show this help message
   -v, --version              Show version number
-      --download             Prepare embeddings, their query model, and the enabled reranker
-      --download-embeddings  Alias for --download
+      --download             Download latest embeddings and model files
       --offline              Use locally cached embeddings and local model files only
       --model <name>         Embedding model (e.g. org/model); default: BAAI/bge-small-en-v1.5
 
@@ -47,17 +46,7 @@ Commands:
   createCapireEmbeddings [--model <name>] [--input <file>] [--output <directory>]
                         [--capireMetadata <json-or-file>] [--results <file>]
                         [--min-tokens <number>] [--max-heading-depth <number>]
-                        Repeat --model to generate multiple models. Use --results to save JSON results.
-
-Online preparation requires offline mode to be disabled. Neither download spelling
-can be combined with --offline or CDS_MCP_OFFLINE=true.
-Offline startup and search use locally cached embeddings and local query-model,
-tokenizer, and enabled reranker files only. No runtime network requests occur.
-Missing or invalid files fail without network repair.
-Disable offline mode and run cds-mcp --download with the same reranker settings;
-select the query encoder recorded in the chosen code-chunks.json with --model.
-CDS_MCP_OFFLINE_DIR supplies locally cached embeddings only. Package-manager downloads before
-cds-mcp starts (including npx downloads) are not covered by offline mode.`
+                        Repeat --model to generate multiple models. Use --results to save JSON results.`
 
 const isEmbeddingCommand = process.argv[2] === 'createCapireEmbeddings'
 let values, positionals
@@ -170,13 +159,8 @@ if (isEmbeddingCommand) {
   const { prepareSearchResources } = await import('./lib/searchMarkdownDocs.js')
 
   if (values.download || values['download-embeddings']) {
-    try {
-      const result = await prepareSearchResources()
-      console.log(JSON.stringify(result))
-    } catch (err) {
-      process.stderr.write(`${err.stack}\n`)
-      process.exitCode = 1
-    }
+    const result = await prepareSearchResources()
+    console.log(JSON.stringify(result))
   } else if (values.help) {
     console.log(helpText)
   } else if (values.version) {

@@ -193,8 +193,8 @@ describe('search resource preparation', () => {
         assert.equal(result.stdout, '')
         assert.match(result.stderr, /Failed to load reranker model "fixture\/reranker"/)
         assert(result.stderr.includes(file), result.stderr)
-        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
-        assert.match(result.stderr, /For this search, use --model "fixture\/bundle-encoder"/)
+        assert.match(result.stderr, /in offline mode/)
+        assert.match(result.stderr, /cds-mcp --download without offline mode/)
         assert.match(result.stderr, /Network attempts: 0/)
       })
     }
@@ -336,10 +336,10 @@ describe('CLI usage', () => {
     assert(result.stdout.includes('--help'), 'Should list --help option')
     assert(result.stdout.includes('search_model'), 'Should list search_model tool')
     assert(result.stdout.includes('createCapireEmbeddings'), 'Should list embedding command')
-    assert.match(result.stdout, /Offline startup and search use locally cached embeddings/)
-    assert.match(result.stdout, /enabled reranker files only/)
-    assert.match(result.stdout, /Package-manager downloads before/)
-    assert.doesNotMatch(result.stdout, /not yet enforced/)
+    assert.match(
+      result.stdout,
+      /--offline\s+Use locally cached embeddings and local model files only/
+    )
   })
 
   test('createCapireEmbeddings rejects unknown generation flags', async () => {

@@ -167,7 +167,7 @@ opencode mcp add --global cds-mcp \
 | Variable | Description |
 | --- | --- |
 | `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings and models already on disk. If a required model is missing, it returns an error instead of downloading it. Accepts `true` or `false`; same as `--offline`. |
-| `CDS_MCP_OFFLINE_DIR` | In offline mode, use the locally cached embeddings in this folder (`code-chunks.json` and `code-chunks.bin`). This does not supply query-model or reranker files. |
+| `CDS_MCP_OFFLINE_DIR` | In offline mode, use this folder instead of the local cache. |
 | `CDS_MCP_MODEL` | Non-empty embedding model name. |
 | `CDS_MCP_MANIFEST_TIMEOUT` | Manifest request timeout in positive integer milliseconds. Defaults to `15000`. |
 | `CDS_MCP_DOWNLOAD_TIMEOUT` | Bundle response-header timeout in positive integer milliseconds. Defaults to `30000`. |

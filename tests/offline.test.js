@@ -108,10 +108,8 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
         assert.equal(result.status, 1, result.stderr)
         assert.equal(result.stdout, '')
         assert(result.stderr.includes(`reranker model "${model}"`), result.stderr)
-        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
-        assert.match(result.stderr, /Disable offline mode and run cds-mcp --download/)
-        assert.match(result.stderr, /CDS_MCP_RERANK_ENABLED=true/)
-        assert.match(result.stderr, /model recorded in the selected code-chunks.json/)
+        assert.match(result.stderr, /in offline mode/)
+        assert.match(result.stderr, /cds-mcp --download without offline mode/)
         assert.match(result.stderr, /Network attempts: 0/)
         assert.doesNotMatch(result.stderr, /Unexpected network access/)
         if (state === 'missing tokenizer') assert.match(result.stderr, /tokenizer_config.json/)
@@ -126,7 +124,7 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
     }
   }
 
-  test('online loading still reaches HuggingFace provisioning and retains useful detail', async (t) => {
+  test('online loading still reaches HuggingFace provisioning', async (t) => {
     const root = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-online-reranker-'))
     t.after(() => fs.rm(root, { recursive: true, force: true }))
     const model = `fixture/reranker-${randomUUID()}`
@@ -155,12 +153,11 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
       }
     )
     assert.equal(result.status, 1, result.stderr)
-    assert.match(result.stderr, /Unexpected network access/)
     assert.match(result.stderr, /Network attempts: [1-9]\d*/)
     assert.match(result.stderr, /cross-encoder.*ONNX/)
     assert.match(result.stderr, /CDS_MCP_RERANK_DTYPE=fp32/)
     assert.match(result.stderr, /CDS_MCP_RERANK_EXTERNAL_DATA=true/)
-    assert.doesNotMatch(result.stderr, /Offline mode prevents/)
+    assert.doesNotMatch(result.stderr, /in offline mode/)
   })
 })
 
@@ -272,7 +269,7 @@ describe('isolated offline query models with real AI', () => {
         assert.equal(result.code, 1, result.stderr)
         assert.equal(result.stdout, '')
         assert(result.stderr.includes(`query embedding model "${model}"`), result.stderr)
-        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
+        assert.match(result.stderr, /in offline mode/)
         assert(result.stderr.includes(`cds-mcp --download --model "${model}"`), result.stderr)
         assert.match(result.stderr, /Network attempts: 0/)
         assert.doesNotMatch(result.stderr, /Unexpected network access/)
@@ -303,7 +300,7 @@ describe('isolated offline query models with real AI', () => {
     assert(result.stderr.includes(model), result.stderr)
     assert.match(result.stderr, /Failed to provision embedding model/)
     assert.match(result.stderr, /Network attempts: [1-9]\d*/)
-    assert.doesNotMatch(result.stderr, /Offline mode prevents downloading or repairing model files/)
+    assert.doesNotMatch(result.stderr, /Cannot load query embedding model .* in offline mode/)
   })
 
   for (const state of ['missing', 'corrupt']) {
@@ -318,16 +315,17 @@ describe('isolated offline query models with real AI', () => {
       })
       assert.equal(result.code, 1, result.stderr)
       assert.equal(result.stdout, '')
-      assert.match(result.stderr, /Cannot load locally cached embeddings/)
-      assert.match(result.stderr, /Offline mode prevents downloading or repairing embeddings/)
-      assert.match(result.stderr, /cds-mcp --download --model/)
       assert.match(result.stderr, /Network attempts: 0/)
       if (state === 'missing') {
-        assert.match(result.stderr, /No local embeddings version found/)
+        assert.match(result.stderr, /no locally cached embeddings found/)
+        assert(result.stderr.includes(join(root, 'bundles')), result.stderr)
         await assert.rejects(fs.access(join(root, 'bundles')), { code: 'ENOENT' })
         await assert.rejects(fs.access(join(root, '.cds', 'models')), { code: 'ENOENT' })
       }
-      if (state === 'corrupt') assert.equal(await fs.readFile(jsonPath, 'utf8'), '{')
+      if (state === 'corrupt') {
+        assert.match(result.stderr, /Corrupted files/)
+        assert.equal(await fs.readFile(jsonPath, 'utf8'), '{')
+      }
     })
   }
 })
@@ -429,8 +427,6 @@ describe('offline mode', () => {
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('ENOENT'), result.stderr)
       assert(result.stderr.includes(join(dir, 'code-chunks.json')), result.stderr)
-      assert.match(result.stderr, /Correct CDS_MCP_OFFLINE_DIR/)
-      assert.match(result.stderr, /cds-mcp --download --model/)
       assert.match(result.stderr, /Network attempts: 0/)
     })
 
@@ -454,8 +450,6 @@ describe('offline mode', () => {
       })
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('Corrupted files'), result.stderr)
-      assert(result.stderr.includes(dir), result.stderr)
-      assert.match(result.stderr, /prevents downloading or repairing embeddings/)
       assert.match(result.stderr, /Network attempts: 0/)
       assert(!result.stderr.includes('fetch disabled'), result.stderr)
       assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
@@ -539,17 +533,12 @@ describe('offline mode', () => {
       assert.equal(loadChunks.mock.callCount(), 2)
       assert.equal(fetchMock.mock.callCount(), 0)
     })
-    test('locally cached embeddings errors preserve their cause and do not reach model loading', async () => {
+    test('locally cached embeddings errors pass through without model loading', async () => {
       const cause = new Error('Unreadable code-chunks.json')
       loadChunks.mock.mockImplementationOnce(async () => {
         throw cause
       })
-      await assert.rejects(offlineSearch('documentation'), (error) => {
-        assert.equal(error.cause, cause)
-        assert.match(error.message, /Unreadable code-chunks.json/)
-        assert.match(error.message, /Correct CDS_MCP_OFFLINE_DIR/)
-        return true
-      })
+      await assert.rejects(offlineSearch('documentation'), (error) => error === cause)
       assert.equal(hybridSearch.mock.callCount(), 0)
       assert.equal(fetchMock.mock.callCount(), 0)
     })

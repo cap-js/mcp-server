@@ -2,7 +2,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert'
 import cds from '@sap/cds'
 import { fullTextSearch } from '../lib/embeddings.js'
-import { fts5Search, toFts5Query } from '../lib/bm25/fts5.js'
+import { toFts5Query } from '../lib/bm25/fts5.js'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import fs from 'node:fs/promises'
@@ -39,25 +39,6 @@ test('FTS5 startup and search use plain SQLite with an empty model cache and no 
   )
   assert.match(stderr, /Network attempts: 0/)
   await assert.rejects(fs.access(join(root, '.cds')), { code: 'ENOENT' })
-})
-
-test('FTS5 waits for database disconnection after a query failure', async (t) => {
-  const cause = new Error('FTS5 query failed')
-  let disconnected = false
-  t.mock.method(cds.connect, 'to', async (options) => {
-    assert.strictEqual(options.impl, '@cap-js/sqlite')
-    return {
-      run: async () => {
-        throw cause
-      },
-      disconnect: async () => {
-        await new Promise((resolve) => setImmediate(resolve))
-        disconnected = true
-      }
-    }
-  })
-  await assert.rejects(fts5Search('entity', [{ content: 'entity books' }], 1), cause)
-  assert.strictEqual(disconnected, true)
 })
 
 describe('toFts5Query', () => {

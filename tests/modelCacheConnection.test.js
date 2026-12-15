@@ -113,39 +113,42 @@ test('offline controls pass the AI policy when creating a connection', async () 
   }
 })
 
-for (const phase of ['connect', 'query']) {
-  test(`offline ${phase} errors retain the AI cause and bundle encoder`, async () => {
+test('offline connection errors retain the AI cause and bundle encoder', async () => {
+  const saved = process.env.CDS_MCP_OFFLINE
+  const cause = new Error('Invalid local model at /isolated/model.onnx')
+  try {
+    process.env.CDS_MCP_OFFLINE = 'true'
+    connectError = cause
+    await assert.rejects(calculateEmbeddings('query', 'fixture/bundle-encoder'), (error) => {
+      assert.equal(error.cause, cause)
+      assert.match(error.message, /in offline mode/)
+      assert.match(error.message, /\/isolated\/model.onnx/)
+      assert.match(error.message, /cds-mcp --download --model "fixture\/bundle-encoder"/)
+      return true
+    })
+  } finally {
+    connectError = undefined
+    if (saved === undefined) delete process.env.CDS_MCP_OFFLINE
+    else process.env.CDS_MCP_OFFLINE = saved
+    await closeQueryDb()
+  }
+})
+
+for (const offline of ['true', 'false']) {
+  test(`query errors keep their identity with CDS_MCP_OFFLINE=${offline}`, async () => {
     const saved = process.env.CDS_MCP_OFFLINE
-    const cause = new Error('Invalid local model at /isolated/model.onnx')
+    queryError = new Error('Unrelated database error')
     try {
-      process.env.CDS_MCP_OFFLINE = 'true'
-      if (phase === 'connect') connectError = cause
-      else queryError = cause
-      await assert.rejects(calculateEmbeddings('query', 'fixture/bundle-encoder'), (error) => {
-        assert.equal(error.cause, cause)
-        assert.match(error.message, /Offline mode prevents downloading or repairing/)
-        assert.match(error.message, /\/isolated\/model.onnx/)
-        assert.match(error.message, /cds-mcp --download --model "fixture\/bundle-encoder"/)
-        return true
-      })
+      process.env.CDS_MCP_OFFLINE = offline
+      await assert.rejects(
+        calculateEmbeddings('query', 'fixture/query-error'),
+        (error) => error === queryError
+      )
     } finally {
-      connectError = queryError = undefined
+      queryError = undefined
       if (saved === undefined) delete process.env.CDS_MCP_OFFLINE
       else process.env.CDS_MCP_OFFLINE = saved
       await closeQueryDb()
     }
   })
 }
-
-test('online query errors keep their original identity', async () => {
-  queryError = new Error('Unrelated database error')
-  try {
-    await assert.rejects(
-      calculateEmbeddings('query', 'fixture/online'),
-      (error) => error === queryError
-    )
-  } finally {
-    queryError = undefined
-    await closeQueryDb()
-  }
-})

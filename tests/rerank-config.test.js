@@ -98,9 +98,8 @@ describe('env var → model options', () => {
             assert.equal(result.status, 'rejected')
             assert.equal(result.reason.cause, cause)
             assert.match(result.reason.message, /Corrupt local file/)
-            assert.match(result.reason.message, /CDS_MCP_RERANK_MODEL="test-org\\/test-reranker"/)
-            assert.match(result.reason.message, /CDS_MCP_RERANK_DTYPE="fp32"/)
-            assert.match(result.reason.message, /CDS_MCP_RERANK_EXTERNAL_DATA=true/)
+            assert.match(result.reason.message, /reranker model "test-org\\/test-reranker" in offline mode/)
+            assert.match(result.reason.message, /cds-mcp --download without offline mode/)
           }
           assert.equal(calls.length, 2)
           for (const call of calls) assert.equal(call.options.local_files_only, true)
