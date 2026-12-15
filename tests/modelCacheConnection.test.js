@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 const calls = []
+let queryError
+let disconnectError
 const callerRoot = '/caller-project'
 mock.module('@sap/cds', {
   defaultExport: {
@@ -11,12 +13,27 @@ mock.module('@sap/cds', {
     connect: {
       to: async (name, options) => {
         calls.push({ name, options })
-        return { options }
+        const db = {
+          options,
+          disconnected: false,
+          run: async () => {
+            assert.equal(db.disconnected, false)
+            if (queryError) throw queryError
+            return [{ emb: '[1, 0]' }]
+          },
+          disconnect: async () => {
+            db.disconnected = true
+            if (disconnectError) throw disconnectError
+          }
+        }
+        calls.at(-1).db = db
+        return db
       }
     }
   }
 })
-const { getQueryDb, MODEL_CACHE_ROOT } = await import('../lib/calculateEmbeddings.js')
+const { getQueryDb, closeQueryDb, prepareQueryModel, MODEL_CACHE_ROOT } =
+  await import('../lib/calculateEmbeddings.js')
 const { default: cds } = await import('@sap/cds')
 
 test('SQLite delegates cache selection to AI with a package-root lookup override', async () => {
@@ -29,4 +46,39 @@ test('SQLite delegates cache selection to AI with a package-root lookup override
   assert.equal(cds.root, callerRoot)
   assert.equal(await getQueryDb(model), db)
   assert.equal(calls.length, 1)
+})
+
+test('preparation probes the query encoder and releases the cached database', async () => {
+  const db = await getQueryDb('BAAI/bge-small-en-v1.5')
+  await prepareQueryModel('BAAI/bge-small-en-v1.5')
+  assert.equal(db.disconnected, true)
+  const next = await getQueryDb('BAAI/bge-small-en-v1.5')
+  assert.notEqual(next, db)
+  await closeQueryDb()
+})
+
+test('a query-model probe failure retains its cause and closes the database', async () => {
+  queryError = new Error('Invalid ONNX model')
+  try {
+    await assert.rejects(prepareQueryModel('fixture/broken'), (error) => {
+      assert.match(error.message, /fixture\/broken/)
+      assert.equal(error.cause, queryError)
+      return true
+    })
+    assert.equal(calls.at(-1).db.disconnected, true)
+  } finally {
+    queryError = undefined
+  }
+})
+
+test('a disconnect failure does not retain a disconnected query database', async () => {
+  const db = await getQueryDb('fixture/cleanup')
+  disconnectError = new Error('Disconnect failed')
+  try {
+    await assert.rejects(closeQueryDb(), disconnectError)
+  } finally {
+    disconnectError = undefined
+  }
+  assert.notEqual(await getQueryDb('fixture/cleanup'), db)
+  await closeQueryDb()
 })

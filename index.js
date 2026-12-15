@@ -20,7 +20,8 @@ const helpText = `Usage: cds-mcp [options] [tool] [args...]
 Options:
   -h, --help                 Show this help message
   -v, --version              Show version number
-      --download             Download latest embeddings and model files
+      --download             Prepare documentation, its query model, and the enabled reranker
+      --download-embeddings  Alias for --download
       --offline              Skip downloading of embeddings updates
       --model <name>         Embedding model (e.g. org/model); default: BAAI/bge-small-en-v1.5
 
@@ -137,7 +138,7 @@ if (isEmbeddingCommand) {
   }
 
   const { default: run, runTool } = await import('./lib/run.js')
-  const { downloadEmbeddings } = await import('./lib/searchMarkdownDocs.js')
+  const { prepareSearchResources } = await import('./lib/searchMarkdownDocs.js')
 
   if (values.download || values['download-embeddings']) {
     const otherFlags = Object.entries(values).filter(
@@ -147,8 +148,13 @@ if (isEmbeddingCommand) {
       console.error('--download must be the only argument (aside from --model)')
       process.exit(1)
     }
-    const result = await downloadEmbeddings()
-    console.log(JSON.stringify(result))
+    try {
+      const result = await prepareSearchResources()
+      console.log(JSON.stringify(result))
+    } catch (err) {
+      process.stderr.write(`${err.stack}\n`)
+      process.exitCode = 1
+    }
   } else if (values.help) {
     console.log(helpText)
   } else if (values.version) {

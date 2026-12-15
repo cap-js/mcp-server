@@ -214,6 +214,44 @@ cds-mcp search_docs "how to add columns to a select statement in CAP Node.js" 1
 cds-mcp search_model . Books entity
 ```
 
+#### Prepare documentation and search models
+
+Run `cds-mcp --download` with network access to prepare the documentation bundle and
+its query embedding model. The command validates the bundle and runs an embedding
+probe, even when the documentation is already current. If the documentation server
+is unavailable, preparation uses the encoder recorded in the selected cached bundle.
+Older bundles without a model name use the configured embedding model.
+
+When `CDS_MCP_RERANK_ENABLED=true`, the command also waits for the configured
+reranker and tokenizer, with the selected data type and external weight files.
+Disabled rerankers are not loaded. `--download-embeddings` is an alias for `--download`.
+Success returns JSON with `updated`, `commitId`, and `localDir`. Preparation failures
+write an error to stderr and return a nonzero exit code.
+
+For example, prepare online before a later search that skips documentation updates:
+
+```sh
+cds-mcp --download --model BAAI/bge-small-en-v1.5
+cds-mcp --offline --model BAAI/bge-small-en-v1.5 search_docs "CDS associations"
+```
+
+For reranked search, use the same settings for both commands:
+
+```sh
+export CDS_MCP_MODEL=BAAI/bge-small-en-v1.5
+export CDS_MCP_RERANK_ENABLED=true
+export CDS_MCP_RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+export CDS_MCP_RERANK_DTYPE=q8
+cds-mcp --download
+cds-mcp --offline search_docs "CDS associations"
+```
+
+Disable offline mode for preparation. Keep the prepared caches and model settings
+for the later search. `--model` takes precedence over `CDS_MCP_MODEL`.
+At present, `--offline` skips documentation downloads; model loaders can still
+access the network if model files are missing or invalid. Preparation does not yet
+guarantee strict local-only operation.
+
 ## Available Tools
 
 > [!NOTE]
