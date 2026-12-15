@@ -166,7 +166,7 @@ opencode mcp add --global cds-mcp \
 
 | Variable | Description |
 | --- | --- |
-| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings without checking for updates. Accepts `true` or `false`. |
+| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings and models already on disk. If a required model is missing, it returns an error instead of downloading it. Accepts `true` or `false`; same as `--offline`. |
 | `CDS_MCP_OFFLINE_DIR` | In offline mode, use this folder instead of the local cache. |
 | `CDS_MCP_MODEL` | Non-empty embedding model name. |
 | `CDS_MCP_MANIFEST_TIMEOUT` | Manifest request timeout in positive integer milliseconds. Defaults to `15000`. |
@@ -213,6 +213,25 @@ cds-mcp search_docs "how to add columns to a select statement in CAP Node.js" 1
 # Search for CDS model definitions
 cds-mcp search_model . Books entity
 ```
+
+#### Offline search
+
+`--offline` uses locally cached embeddings and models already on disk. Missing or invalid
+files cause an error instead of a download. Use `CDS_MCP_OFFLINE_DIR` to select another
+embeddings folder.
+
+#### Optional online preparation
+
+Run `cds-mcp --download` online to download embeddings and their query model, plus
+the reranker when `CDS_MCP_RERANK_ENABLED=true`. Disable offline mode first.
+
+```sh
+cds-mcp --download
+cds-mcp --offline search_docs "CDS associations"
+```
+
+Use `--model` or `CDS_MCP_MODEL` for a custom model, and keep the same model and
+reranker settings for both commands. `--download-embeddings` is an alias for `--download`.
 
 ## Available Tools
 

@@ -3,7 +3,8 @@ import assert from 'node:assert'
 import {
   configuredBoolean,
   configuredNonEmptyString,
-  configuredPositiveInteger
+  configuredPositiveInteger,
+  isOffline
 } from '../lib/utils.js'
 
 function withEnvironment(name, value, callback) {
@@ -32,6 +33,30 @@ test('configuredBoolean accepts only true and false', () => {
   withEnvironment('TEST_BOOLEAN', 'yes', () =>
     assert.throws(() => configuredBoolean('TEST_BOOLEAN'), /must be true or false/)
   )
+})
+
+test('isOffline shares flag and environment resolution', () => {
+  withEnvironment('CDS_MCP_OFFLINE', undefined, () => assert.strictEqual(isOffline(), false))
+  withEnvironment('CDS_MCP_OFFLINE', 'true', () => assert.strictEqual(isOffline(), true))
+  withEnvironment('CDS_MCP_OFFLINE', 'false', () => {
+    process.argv.push('--offline')
+    try {
+      assert.strictEqual(isOffline(), true)
+    } finally {
+      process.argv.pop()
+    }
+  })
+})
+
+test('isOffline validates the environment even when the flag is set', () => {
+  process.argv.push('--offline')
+  try {
+    withEnvironment('CDS_MCP_OFFLINE', 'yes', () =>
+      assert.throws(isOffline, /CDS_MCP_OFFLINE must be true or false/)
+    )
+  } finally {
+    process.argv.pop()
+  }
 })
 
 test('configuredNonEmptyString returns undefined for an unset optional value', () => {
