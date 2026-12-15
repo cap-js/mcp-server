@@ -6,14 +6,156 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import fs from 'fs/promises'
 import os from 'os'
-import { DEFAULT_DIR } from '../lib/calculateEmbeddings.js'
-import { seedCliTestBundle, runCliCommand } from './helpers/test-bundle.js'
+import { DEFAULT_DIR, getActiveModel } from '../lib/calculateEmbeddings.js'
+import { seedCliTestBundle, seedPreparationFixture, runCliCommand } from './helpers/test-bundle.js'
 const TEST_COMMIT_ID = '__test_bundle__'
 
 const sampleProjectPath = join(dirname(fileURLToPath(import.meta.url)), 'sample')
 const cdsMcpPath = join(dirname(fileURLToPath(import.meta.url)), '../index.js')
 
 let ctx
+
+describe('search resource preparation', () => {
+  async function fixture(t) {
+    const resources = await seedPreparationFixture()
+    t.after(resources.cleanup)
+    return resources
+  }
+
+  test('prepares the selected bundle encoder once, then searches in a fresh offline process', async (t) => {
+    const resources = await fixture(t)
+    const prepared = await resources.run(['--download'])
+    assert.equal(prepared.code, 0, prepared.stderr)
+    assert.deepEqual(JSON.parse(prepared.stdout), {
+      updated: true,
+      commitId: 'prepared',
+      localDir: join(resources.root, 'bundles', 'fixture--requested', 'prepared')
+    })
+    const events = await resources.events()
+    assert.equal(events.filter((event) => event.kind === 'bundle-request').length, 1)
+    assert.match(events.find((event) => event.kind === 'bundle-request').url, /fixture--requested/)
+    assert.equal(
+      events.find((event) => event.kind === 'query-download').model,
+      'fixture/bundle-encoder'
+    )
+    assert.equal(events.at(-2).kind, 'disconnect')
+    assert.equal(events.at(-1).kind, 'success-output')
+    assert.equal(
+      events.some((event) => event.kind === 'reranker-start'),
+      false
+    )
+
+    const searched = await resources.run(['--offline', 'search_docs', 'CDS'])
+    assert.equal(searched.code, 0, searched.stderr)
+    assert.match(searched.stdout, /CDS associations/)
+    const searchEvents = (await resources.events()).slice(events.length)
+    assert.deepEqual(
+      searchEvents.map((event) => event.kind),
+      ['connect', 'probe']
+    )
+    assert.equal(searchEvents[0].model, 'fixture/bundle-encoder')
+  })
+
+  test('prepares a missing query model even when documentation is already current', async (t) => {
+    const resources = await fixture(t)
+    assert.equal((await resources.run(['--download'])).code, 0)
+    await fs.unlink(join(resources.root, 'fixture--bundle-encoder'))
+    const before = (await resources.events()).length
+    const result = await resources.run(['--download-embeddings'])
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).updated, false)
+    assert.deepEqual(
+      (await resources.events()).slice(before).map((event) => event.kind),
+      ['connect', 'probe', 'query-download', 'disconnect', 'success-output']
+    )
+  })
+
+  test('prepares the encoder of a cross-model cached fallback', async (t) => {
+    const resources = await fixture(t)
+    assert.equal((await resources.run(['--download'])).code, 0)
+    await fs.unlink(join(resources.root, 'fixture--bundle-encoder'))
+    const before = (await resources.events()).length
+    const result = await resources.run(['--download'], {
+      CDS_MCP_MODEL: 'fixture/uncached',
+      CDS_MCP_TEST_BUNDLE_FAILURE: 'true'
+    })
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).updated, false)
+    assert.equal(
+      (await resources.events()).slice(before).find((event) => event.kind === 'query-download')
+        .model,
+      'fixture/bundle-encoder'
+    )
+  })
+
+  test('legacy bundle metadata uses the configured encoder', async (t) => {
+    const resources = await fixture(t)
+    const result = await resources.run(['--download-embeddings'], {
+      CDS_MCP_TEST_LEGACY_BUNDLE: 'true'
+    })
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(
+      (await resources.events()).find((event) => event.kind === 'probe').model,
+      'fixture/requested'
+    )
+  })
+
+  test('query model failures return no success JSON and release the database', async (t) => {
+    const resources = await fixture(t)
+    const result = await resources.run(['--download'], { CDS_MCP_TEST_QUERY_FAILURE: 'true' })
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /Failed to prepare query embedding model "fixture\/bundle-encoder"/)
+    assert.equal((await resources.events()).at(-1).kind, 'disconnect')
+  })
+
+  test('rejects invalid bundle contents before model preparation', async (t) => {
+    const resources = await fixture(t)
+    const result = await resources.run(['--download'], { CDS_MCP_TEST_CORRUPT_BUNDLE: 'true' })
+    assert.equal(result.code, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /Corrupted files/)
+    assert.equal(
+      (await resources.events()).some((event) => event.kind === 'connect'),
+      false
+    )
+  })
+
+  test('enabled reranking awaits tokenizer and model with configured weights', async (t) => {
+    const resources = await fixture(t)
+    const result = await resources.run(['--download'], {
+      CDS_MCP_RERANK_ENABLED: 'true',
+      CDS_MCP_RERANK_MODEL: 'fixture/reranker',
+      CDS_MCP_RERANK_DTYPE: 'fp32',
+      CDS_MCP_RERANK_EXTERNAL_DATA: 'true'
+    })
+    assert.equal(result.code, 0, result.stderr)
+    const events = await resources.events()
+    assert.equal(events.filter((event) => event.kind === 'tokenizer-ready').length, 1)
+    assert.equal(events.filter((event) => event.kind === 'reranker-ready').length, 1)
+    assert.equal(events.at(-1).kind, 'success-output')
+    const model = events.find((event) => event.kind === 'reranker-start')
+    assert.equal(model.model, 'fixture/reranker')
+    assert.deepEqual(model.options, { dtype: 'fp32', use_external_data_format: true })
+  })
+
+  for (const kind of ['tokenizer', 'reranker']) {
+    test(`${kind} preparation failure returns nonzero without success JSON`, async (t) => {
+      const resources = await fixture(t)
+      const result = await resources.run(['--download-embeddings'], {
+        CDS_MCP_RERANK_ENABLED: 'true',
+        CDS_MCP_TEST_RERANK_FAILURE: kind
+      })
+      assert.equal(result.code, 1)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, /Failed to load reranker model/)
+      assert.equal(
+        (await resources.events()).filter((event) => event.kind === `${kind}-start`).length,
+        1
+      )
+    })
+  }
+})
 
 before(async () => {
   ctx = await seedCliTestBundle()
@@ -248,6 +390,57 @@ describe('CLI usage', () => {
     assert(typeof output.updated === 'boolean', 'Should return an updated boolean')
   })
 
+  test('prepared resources load with real AI in a fresh process without network access', async (t) => {
+    const root = await fs.mkdtemp(join(os.tmpdir(), 'cds-mcp-real-preparation-'))
+    t.after(() => fs.rm(root, { recursive: true, force: true }))
+    const model = getActiveModel()
+    const relativeModelDir = join('.cds', 'models', ...model.split('/'))
+    // Copy only fixture model files. Do not change the user's model cache.
+    const source = await fs.access(join(DEFAULT_DIR, '..', relativeModelDir)).then(
+      () => join(DEFAULT_DIR, '..', relativeModelDir),
+      () => join(os.homedir(), relativeModelDir)
+    )
+    await fs.cp(source, join(root, relativeModelDir), { recursive: true })
+    const setup = `
+      const { setEmbeddingsDir } = await import(${JSON.stringify(new URL('../lib/calculateEmbeddings.js', import.meta.url).href)})
+      setEmbeddingsDir(${JSON.stringify(join(root, 'bundles'))})
+      // FTS5 needs plain SQLite, not the AI package's default encoder.
+      const { default: cds } = await import(${JSON.stringify(import.meta.resolve('@sap/cds'))})
+      cds.env.requires.kinds.sqlite.impl = '@cap-js/sqlite'
+    `
+    const setupUrl = `data:text/javascript,${encodeURIComponent(setup)}`
+    const env = {
+      ...process.env,
+      HOME: root,
+      CDS_MCP_MODEL: model,
+      CDS_MCP_OFFLINE: 'false',
+      CDS_MCP_RERANK_ENABLED: 'false',
+      CDS_MCP_TEST_BUNDLE_PATH: ctx.bundlePath,
+      CDS_MCP_TEST_BUNDLE_VERSION: TEST_COMMIT_ID,
+      NODE_OPTIONS: `--import "${setupUrl}" --import "${ctx.mockScriptUrl}"`
+    }
+    delete env.CDS_MCP_OFFLINE_DIR
+    const prepared = await runCliCommand(['--download'], { env })
+    assert.equal(prepared.code, 0, prepared.stderr)
+    const bundle = JSON.parse(prepared.stdout)
+    assert.equal(bundle.localDir.startsWith(root), true)
+    const guard = `
+      const { Socket } = await import('node:net')
+      const { mock } = await import('node:test')
+      let attempts = 0
+      const deny = () => { attempts++; throw new Error('Unexpected network access') }
+      mock.method(Socket.prototype, 'connect', deny)
+      mock.method(globalThis, 'fetch', deny)
+      process.on('exit', () => { if (attempts) process.exitCode = 1 })
+    `
+    const guardUrl = `data:text/javascript,${encodeURIComponent(guard)}`
+    const searched = await runCliCommand(['--offline', 'search_docs', 'CDS associations'], {
+      env: { ...env, NODE_OPTIONS: `--import "${setupUrl}" --import "${guardUrl}"` }
+    })
+    assert.equal(searched.code, 0, searched.stderr)
+    assert.match(searched.stdout, /headingPath: Test Section/)
+  })
+
   test('no arguments starts MCP server mode', async () => {
     let stderr = ''
     const child = spawn('node', [cdsMcpPath], { stdio: 'pipe' })
@@ -276,6 +469,7 @@ describe('CLI usage', () => {
       const result = await runCliCommand(['--model', altModel, '--download'], {
         env: {
           ...process.env,
+          CDS_MCP_MODEL: 'test-org/overridden-model',
           CDS_MCP_TEST_BUNDLE_PATH: ctx.bundlePath,
           CDS_MCP_TEST_BUNDLE_VERSION: TEST_COMMIT_ID,
           NODE_OPTIONS: `--import "${ctx.mockScriptUrl}"`
