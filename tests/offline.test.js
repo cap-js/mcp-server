@@ -13,6 +13,7 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
     'missing tokenizer',
     'missing model',
     'partial tokenizer',
+    'corrupt tokenizer',
     'corrupt config',
     'corrupt ONNX',
     'missing external weights'
@@ -36,21 +37,23 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
           if (state !== 'partial tokenizer')
             await fs.writeFile(
               join(dir, 'tokenizer.json'),
-              JSON.stringify({
-                version: '1.0',
-                added_tokens: [],
-                normalizer: null,
-                pre_tokenizer: null,
-                post_processor: null,
-                decoder: null,
-                model: {
-                  type: 'WordPiece',
-                  vocab: { '[UNK]': 0, '[CLS]': 1, '[SEP]': 2, '[PAD]': 3 },
-                  unk_token: '[UNK]',
-                  continuing_subword_prefix: '##',
-                  max_input_chars_per_word: 100
-                }
-              })
+              state === 'corrupt tokenizer'
+                ? '{'
+                : JSON.stringify({
+                    version: '1.0',
+                    added_tokens: [],
+                    normalizer: null,
+                    pre_tokenizer: null,
+                    post_processor: null,
+                    decoder: null,
+                    model: {
+                      type: 'WordPiece',
+                      vocab: { '[UNK]': 0, '[CLS]': 1, '[SEP]': 2, '[PAD]': 3 },
+                      unk_token: '[UNK]',
+                      continuing_subword_prefix: '##',
+                      max_input_chars_per_word: 100
+                    }
+                  })
             )
         }
         if (state === 'corrupt ONNX' || state === 'missing external weights')
@@ -84,6 +87,7 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
               USERPROFILE: root,
               CDS_MCP_OFFLINE: control === 'environment' ? 'true' : 'false',
               CDS_MCP_RERANK_MODEL: model,
+              CDS_MCP_RERANK_DTYPE: 'q8',
               CDS_MCP_RERANK_EXTERNAL_DATA: state === 'missing external weights' ? 'true' : 'false'
             },
             encoding: 'utf8',
@@ -106,6 +110,43 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
       })
     }
   }
+
+  test('online loading still reaches HuggingFace provisioning and retains useful detail', async (t) => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-online-reranker-'))
+    t.after(() => fs.rm(root, { recursive: true, force: true }))
+    const model = `fixture/reranker-${randomUUID()}`
+    const script = `
+      const { env } = await import('@huggingface/transformers')
+      env.localModelPath = ${JSON.stringify(join(root, 'models'))}
+      env.cacheDir = ${JSON.stringify(join(root, 'cache'))}
+      const { getReranker } = await import(${JSON.stringify(new URL('../lib/rerank.js', import.meta.url).href)})
+      try { await getReranker() }
+      catch (error) { process.stderr.write(error.message + '\\n'); process.exitCode = 1 }
+    `
+    const result = spawnSync(
+      process.execPath,
+      ['--import', networkGuardUrl, '--input-type=module', '--eval', script],
+      {
+        env: {
+          ...process.env,
+          HOME: root,
+          USERPROFILE: root,
+          CDS_MCP_OFFLINE: 'false',
+          CDS_MCP_RERANK_MODEL: model,
+          CDS_MCP_RERANK_EXTERNAL_DATA: 'false'
+        },
+        encoding: 'utf8',
+        timeout: 30000
+      }
+    )
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /Unexpected network access/)
+    assert.match(result.stderr, /Network attempts: [1-9]\d*/)
+    assert.match(result.stderr, /cross-encoder.*ONNX/)
+    assert.match(result.stderr, /CDS_MCP_RERANK_DTYPE=fp32/)
+    assert.match(result.stderr, /CDS_MCP_RERANK_EXTERNAL_DATA=true/)
+    assert.doesNotMatch(result.stderr, /Offline mode prevents/)
+  })
 })
 
 const noFetchEnv = {

@@ -29,19 +29,19 @@ async function mockBundleFetch() {
   const { mock } = await import('node:test')
   const prebuilt = readFileSync(process.env.CDS_MCP_TEST_BUNDLE_PATH)
   const commitId = process.env.CDS_MCP_TEST_BUNDLE_VERSION ?? '__test_bundle__'
-  mock.method(
-    globalThis,
-    'fetch',
-    async () =>
-      new Response(prebuilt, {
-        status: 200,
-        headers: {
-          etag: `W/"${commitId}"`,
-          'x-embeddings-version': commitId,
-          'content-type': 'application/octet-stream'
-        }
-      })
-  )
+  const fetch = globalThis.fetch
+  mock.method(globalThis, 'fetch', async (url, options) => {
+    if (!String(url).startsWith('https://cap.cloud.sap/resources/embeddings/'))
+      return fetch(url, options)
+    return new Response(prebuilt, {
+      status: 200,
+      headers: {
+        etag: `W/"${commitId}"`,
+        'x-embeddings-version': commitId,
+        'content-type': 'application/octet-stream'
+      }
+    })
+  })
 }
 
 export async function seedCliTestBundle() {

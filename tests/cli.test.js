@@ -41,7 +41,7 @@ describe('search resource preparation', () => {
     assert.equal(events.at(-2).kind, 'disconnect')
     assert.equal(events.at(-1).kind, 'success-output')
     assert.equal(
-      events.some((event) => event.kind === 'reranker-start'),
+      events.some((event) => event.kind === 'reranker-start' || event.kind === 'tokenizer-start'),
       false
     )
 
@@ -194,6 +194,7 @@ describe('search resource preparation', () => {
         assert.match(result.stderr, /Failed to load reranker model "fixture\/reranker"/)
         assert(result.stderr.includes(file), result.stderr)
         assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
+        assert.match(result.stderr, /For this search, use --model "fixture\/bundle-encoder"/)
         assert.match(result.stderr, /Network attempts: 0/)
       })
     }
@@ -461,7 +462,21 @@ describe('CLI usage', () => {
       () => join(os.homedir(), relativeModelDir)
     )
     await fs.cp(source, join(root, relativeModelDir), { recursive: true })
+    const reranker = 'Xenova/ms-marco-MiniLM-L-6-v2'
+    const rerankCache = join(root, 'rerank-cache')
+    const { env: transformersEnv } = await import('@huggingface/transformers')
+    const cachedReranker = join(transformersEnv.cacheDir, ...reranker.split('/'))
+    if (
+      await fs.access(cachedReranker).then(
+        () => true,
+        () => false
+      )
+    )
+      await fs.cp(cachedReranker, join(rerankCache, ...reranker.split('/')), { recursive: true })
     const setup = `
+      const { env } = await import(${JSON.stringify(import.meta.resolve('@huggingface/transformers'))})
+      env.cacheDir = ${JSON.stringify(rerankCache)}
+      env.localModelPath = ${JSON.stringify(join(root, 'local-rerank-models'))}
       const { setEmbeddingsDir } = await import(${JSON.stringify(new URL('../lib/calculateEmbeddings.js', import.meta.url).href)})
       setEmbeddingsDir(${JSON.stringify(join(root, 'bundles'))})
     `
@@ -472,7 +487,10 @@ describe('CLI usage', () => {
       USERPROFILE: root,
       CDS_MCP_MODEL: model,
       CDS_MCP_OFFLINE: 'false',
-      CDS_MCP_RERANK_ENABLED: 'false',
+      CDS_MCP_RERANK_ENABLED: 'true',
+      CDS_MCP_RERANK_MODEL: reranker,
+      CDS_MCP_RERANK_DTYPE: 'q8',
+      CDS_MCP_RERANK_EXTERNAL_DATA: 'false',
       CDS_MCP_TEST_BUNDLE_PATH: ctx.bundlePath,
       CDS_MCP_TEST_BUNDLE_VERSION: TEST_COMMIT_ID,
       NODE_OPTIONS: `--import "${setupUrl}" --import "${ctx.mockScriptUrl}"`
@@ -482,6 +500,7 @@ describe('CLI usage', () => {
     assert.equal(prepared.code, 0, prepared.stderr)
     const bundle = JSON.parse(prepared.stdout)
     assert.equal(bundle.localDir.startsWith(root), true)
+    await fs.access(join(rerankCache, ...reranker.split('/'), 'onnx', 'model_quantized.onnx'))
     const guard = `
       const { Socket } = await import('node:net')
       const { mock } = await import('node:test')
