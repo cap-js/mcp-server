@@ -40,7 +40,7 @@ test('SQLite delegates cache selection to AI with a package-root lookup override
   const model = 'BAAI/bge-small-en-v1.5'
   const db = await getQueryDb(model)
   assert.equal(MODEL_CACHE_ROOT, packageRoot)
-  assert.deepEqual(db.options.embedding, { model, root: packageRoot })
+  assert.deepEqual(db.options.embedding, { model, root: packageRoot, offline: false })
   assert.equal(calls.length, 1)
   assert.equal(calls[0].name, 'embed-db')
   assert.equal(cds.root, callerRoot)

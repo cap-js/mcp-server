@@ -405,9 +405,6 @@ describe('CLI usage', () => {
     const setup = `
       const { setEmbeddingsDir } = await import(${JSON.stringify(new URL('../lib/calculateEmbeddings.js', import.meta.url).href)})
       setEmbeddingsDir(${JSON.stringify(join(root, 'bundles'))})
-      // FTS5 needs plain SQLite, not the AI package's default encoder.
-      const { default: cds } = await import(${JSON.stringify(import.meta.resolve('@sap/cds'))})
-      cds.env.requires.kinds.sqlite.impl = '@cap-js/sqlite'
     `
     const setupUrl = `data:text/javascript,${encodeURIComponent(setup)}`
     const env = {

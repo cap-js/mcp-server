@@ -9,6 +9,20 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// Count both fetch calls and lower-level connections, including swallowed failures.
+export const networkGuardUrl = `data:text/javascript,${encodeURIComponent(`
+  const { Socket } = await import('node:net')
+  const { mock } = await import('node:test')
+  let attempts = 0
+  const deny = () => { attempts++; throw new Error('Unexpected network access') }
+  mock.method(Socket.prototype, 'connect', deny)
+  mock.method(globalThis, 'fetch', deny)
+  process.on('exit', () => {
+    process.stderr.write('Network attempts: ' + attempts + '\\n')
+    if (attempts) process.exitCode = 1
+  })
+`)}`
+
 // Serialized as a subprocess preload; keep its imports and state self-contained.
 async function mockBundleFetch() {
   const { readFileSync } = await import('node:fs')

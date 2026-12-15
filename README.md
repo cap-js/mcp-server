@@ -228,7 +228,7 @@ Disabled rerankers are not loaded. `--download-embeddings` is an alias for `--do
 Success returns JSON with `updated`, `commitId`, and `localDir`. Preparation failures
 write an error to stderr and return a nonzero exit code.
 
-For example, prepare online before a later search that skips documentation updates:
+For example, prepare online before a local-only documentation and query-model search:
 
 ```sh
 cds-mcp --download --model BAAI/bge-small-en-v1.5
@@ -248,9 +248,19 @@ cds-mcp --offline search_docs "CDS associations"
 
 Disable offline mode for preparation. Keep the prepared caches and model settings
 for the later search. `--model` takes precedence over `CDS_MCP_MODEL`.
-At present, `--offline` skips documentation downloads; model loaders can still
-access the network if model files are missing or invalid. Preparation does not yet
-guarantee strict local-only operation.
+`--offline` and `CDS_MCP_OFFLINE=true` prevent documentation updates and query-model
+downloads or repairs. Both download spellings reject either offline control before
+resource initialization. Disable offline mode for online preparation.
+
+Missing or invalid local documentation and query models fail locally. Errors name
+the resource and give a `cds-mcp --download --model <name>` recovery command.
+For invalid local model overrides, follow the underlying error's correction first.
+`CDS_MCP_OFFLINE_DIR` selects documentation files only; the query model still uses
+the AI model cache and must match the encoder in `code-chunks.json`. Offline search
+preserves these documentation files, including corrupt files, for diagnosis.
+
+Local-only reranker loading is not yet enforced. With reranking enabled, missing
+reranker or tokenizer files can still cause network access during offline search.
 
 ## Available Tools
 

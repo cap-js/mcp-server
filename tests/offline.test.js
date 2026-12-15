@@ -4,12 +4,12 @@ import fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getActiveModel } from '../lib/calculateEmbeddings.js'
-import { seedCliTestBundle, runCliCommand } from './helpers/test-bundle.js'
+import { seedCliTestBundle, runCliCommand, networkGuardUrl } from './helpers/test-bundle.js'
 
 const noFetchEnv = {
   ...process.env,
-  NODE_OPTIONS:
-    '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'fetch disabled in offline mode\') }"'
+  CDS_MCP_RERANK_ENABLED: 'false',
+  NODE_OPTIONS: `--import "${networkGuardUrl}"`
 }
 
 describe('offline mode', () => {
@@ -28,11 +28,35 @@ describe('offline mode', () => {
     assert(result.stdout.includes('---'))
   })
 
-  test('--offline is incompatible with --download', async () => {
-    const result = await runCliCommand(['--offline', '--download'])
-    assert.equal(result.code, 1, result.stderr)
-    assert(result.stderr.includes('must be the only argument'))
-  })
+  for (const download of ['--download', '--download-embeddings']) {
+    for (const offline of ['flag', 'environment']) {
+      test(`${download} rejects offline ${offline} before initialization`, async () => {
+        const rejectImports = `data:text/javascript,${encodeURIComponent(`
+          const { registerHooks } = await import('node:module')
+          registerHooks({ resolve(specifier, context, nextResolve) {
+            if (specifier.endsWith('/lib/run.js') || specifier.endsWith('/lib/searchMarkdownDocs.js'))
+              throw new Error('Unexpected resource initialization')
+            return nextResolve(specifier, context)
+          } })
+        `)}`
+        const result = await runCliCommand(
+          offline === 'flag' ? ['--offline', download] : [download],
+          {
+            env: {
+              ...noFetchEnv,
+              CDS_MCP_OFFLINE: offline === 'environment' ? 'true' : 'false',
+              NODE_OPTIONS: `--import "${networkGuardUrl}" --import "${rejectImports}"`
+            }
+          }
+        )
+        assert.equal(result.code, 1, result.stderr)
+        assert.match(result.stderr, /Disable --offline and CDS_MCP_OFFLINE/)
+        assert.match(result.stderr, /Network attempts: 0/)
+        assert.doesNotMatch(result.stderr, /Unexpected resource initialization/)
+        assert.equal(result.stdout, '')
+      })
+    }
+  }
 
   test('CDS_MCP_OFFLINE=true search_docs works without downloading', async () => {
     const result = await runCliCommand(['search_docs', 'select statement'], {
@@ -82,6 +106,9 @@ describe('offline mode', () => {
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('ENOENT'), result.stderr)
       assert(result.stderr.includes(join(dir, 'code-chunks.json')), result.stderr)
+      assert.match(result.stderr, /Correct CDS_MCP_OFFLINE_DIR/)
+      assert.match(result.stderr, /cds-mcp --download --model/)
+      assert.match(result.stderr, /Network attempts: 0/)
     })
 
     test('rejects an empty directory setting', async () => {
@@ -104,6 +131,9 @@ describe('offline mode', () => {
       })
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('Corrupted files'), result.stderr)
+      assert(result.stderr.includes(dir), result.stderr)
+      assert.match(result.stderr, /prevents downloading or repairing documentation/)
+      assert.match(result.stderr, /Network attempts: 0/)
       assert(!result.stderr.includes('fetch disabled'), result.stderr)
       assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
       assert.deepEqual(await fs.readFile(join(dir, 'code-chunks.bin')), bin)

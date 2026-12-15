@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util'
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
-import { configuredBoolean } from './lib/utils.js'
+import { isOffline } from './lib/utils.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -22,7 +22,7 @@ Options:
   -v, --version              Show version number
       --download             Prepare documentation, its query model, and the enabled reranker
       --download-embeddings  Alias for --download
-      --offline              Skip downloading of embeddings updates
+      --offline              Use local documentation and query-model files only
       --model <name>         Embedding model (e.g. org/model); default: BAAI/bge-small-en-v1.5
 
 Environment variables:
@@ -47,7 +47,11 @@ Commands:
   createCapireEmbeddings [--model <name>] [--input <file>] [--output <directory>]
                         [--capireMetadata <json-or-file>] [--results <file>]
                         [--min-tokens <number>] [--max-heading-depth <number>]
-                        Repeat --model to generate multiple models. Use --results to save JSON results.`
+                        Repeat --model to generate multiple models. Use --results to save JSON results.
+
+Online preparation requires offline mode to be disabled. Neither download spelling
+can be combined with --offline or CDS_MCP_OFFLINE=true.
+Local-only reranker loading is not yet enforced.`
 
 const isEmbeddingCommand = process.argv[2] === 'createCapireEmbeddings'
 let values, positionals
@@ -127,12 +131,31 @@ if (isEmbeddingCommand) {
     process.exitCode = 1
   }
 } else {
+  let offline
+  try {
+    offline = isOffline()
+    if (values.download || values['download-embeddings']) {
+      if (offline)
+        throw new Error(
+          '--download cannot be used in offline mode. Disable --offline and CDS_MCP_OFFLINE for online preparation.'
+        )
+      const otherFlags = Object.entries(values).filter(
+        ([k, v]) => v && k !== 'model' && k !== 'download' && k !== 'download-embeddings'
+      )
+      if (otherFlags.length > 0 || positionals.length > 0)
+        throw new Error('--download must be the only argument (aside from --model)')
+    }
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`)
+    process.exit(1)
+  }
+
   // Set model BEFORE any import that triggers embeddings download side-effects.
   if (values.model !== undefined) process.env.CDS_MCP_MODEL = values.model
 
   // CDS interprets these names as mcp.offline and mcp.offline.dir, which conflict.
   // Keep the offline setting as a CLI flag before CDS reads the environment.
-  if (process.env.CDS_MCP_OFFLINE_DIR !== undefined && configuredBoolean('CDS_MCP_OFFLINE')) {
+  if (process.env.CDS_MCP_OFFLINE_DIR !== undefined && offline) {
     if (!process.argv.includes('--offline')) process.argv.push('--offline')
     delete process.env.CDS_MCP_OFFLINE
   }
@@ -141,13 +164,6 @@ if (isEmbeddingCommand) {
   const { prepareSearchResources } = await import('./lib/searchMarkdownDocs.js')
 
   if (values.download || values['download-embeddings']) {
-    const otherFlags = Object.entries(values).filter(
-      ([k, v]) => v && k !== 'model' && k !== 'download' && k !== 'download-embeddings'
-    )
-    if (otherFlags.length > 0 || positionals.length > 0) {
-      console.error('--download must be the only argument (aside from --model)')
-      process.exit(1)
-    }
     try {
       const result = await prepareSearchResources()
       console.log(JSON.stringify(result))
