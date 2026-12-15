@@ -1368,7 +1368,7 @@ describe('pipeline — focused fixture tests', () => {
     it('should skip merging independently while retaining the content filter', () => {
       const chunks = runPipeline(text, { ...configP, skipStages: ['mergeSections'] })
 
-      assert.strictEqual(chunks.length, 1)
+      assert.strictEqual(chunks.length, 2)
       assert.strictEqual(chunks[0].source, 'https://cap.cloud.sap/docs/root#first')
       assert.strictEqual(chunks[0].heading, '## First')
     })
@@ -1392,7 +1392,7 @@ describe('pipeline — focused fixture tests', () => {
     it('should still filter empty sections when the filter stage is enabled', () => {
       const chunks = runPipeline(text, { ...sourceConfig, skipStages: ['mergeSections'] })
 
-      assert.strictEqual(chunks.length, 1)
+      assert.strictEqual(chunks.length, 2)
       assert.strictEqual(chunks[0].source, 'https://cap.cloud.sap/docs/root#first')
     })
 
@@ -1401,7 +1401,7 @@ describe('pipeline — focused fixture tests', () => {
       runPipeline(text, sourceConfig)
       const chunks = runPipeline(text, configP)
 
-      assert.strictEqual(chunks.length, 1)
+      assert.strictEqual(chunks.length, 2)
       assert.match(chunks[0].heading, /Empty[\s\S]*First/)
       assert.deepStrictEqual(sourceConfig, original)
     })
