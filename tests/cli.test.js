@@ -410,6 +410,7 @@ describe('CLI usage', () => {
     const env = {
       ...process.env,
       HOME: root,
+      USERPROFILE: root,
       CDS_MCP_MODEL: model,
       CDS_MCP_OFFLINE: 'false',
       CDS_MCP_RERANK_ENABLED: 'false',

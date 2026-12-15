@@ -5,12 +5,169 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getActiveModel } from '../lib/calculateEmbeddings.js'
 import { seedCliTestBundle, runCliCommand, networkGuardUrl } from './helpers/test-bundle.js'
+import { randomUUID, createHash } from 'node:crypto'
 
 const noFetchEnv = {
   ...process.env,
   CDS_MCP_RERANK_ENABLED: 'false',
   NODE_OPTIONS: `--import "${networkGuardUrl}"`
 }
+
+describe('isolated offline query models with real AI', () => {
+  async function fixture(t, state) {
+    const root = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-local-model-'))
+    t.after(() => fs.rm(root, { recursive: true, force: true }))
+    const model = `fixture/offline-${randomUUID()}`
+    const bundleDir = join(root, 'bundles', 'other--encoder', 'local')
+    await fs.mkdir(bundleDir, { recursive: true })
+    await fs.writeFile(
+      join(bundleDir, 'code-chunks.json'),
+      JSON.stringify({ dim: 1, count: 1, chunks: ['Local documentation'], model })
+    )
+    await fs.writeFile(
+      join(bundleDir, 'code-chunks.bin'),
+      Buffer.from(new Float32Array([1]).buffer)
+    )
+    const modelDir = join(root, '.cds', 'models', ...model.split('/'))
+    if (state !== 'missing') {
+      await fs.mkdir(modelDir, { recursive: true })
+      const contents = {
+        model: 'x',
+        tokenizer: JSON.stringify({
+          model: { type: 'WordLevel', vocab: { '[UNK]': 0 }, unk_token: '[UNK]' },
+          decoder: null,
+          normalizer: null,
+          pre_tokenizer: null,
+          post_processor: null,
+          added_tokens: []
+        }),
+        tokenizerConfig: '{}'
+      }
+      const files = ['model', 'tokenizer', 'tokenizerConfig'].map((role) => ({
+        role,
+        name: `${role}.fixture`,
+        path: `${role}.fixture`,
+        size: Buffer.byteLength(contents[role]),
+        sha256: createHash('sha256').update(contents[role]).digest('hex')
+      }))
+      const lock = {
+        formatVersion: 2,
+        repository: state === 'mismatched' ? 'fixture/another-model' : model,
+        revision: 'a'.repeat(40),
+        dimensions: 1,
+        maxLength: 8,
+        files,
+        output: { name: 'embeddings', pooling: 'mean', normalize: true, includePrompt: false }
+      }
+      await fs.writeFile(
+        join(modelDir, 'embedding.lock.json'),
+        state === 'invalid lock' ? '{' : JSON.stringify(lock)
+      )
+      if (state === 'corrupt' || state === 'invalid ONNX') {
+        for (const file of files)
+          await fs.writeFile(
+            join(modelDir, file.name),
+            state === 'corrupt' ? 'y' : contents[file.role]
+          )
+      }
+    }
+    const setup = `data:text/javascript,${encodeURIComponent(`
+      const { setEmbeddingsDir } = await import(${JSON.stringify(new URL('../lib/calculateEmbeddings.js', import.meta.url).href)})
+      setEmbeddingsDir(${JSON.stringify(join(root, 'bundles'))})
+    `)}`
+    const env = {
+      ...process.env,
+      HOME: root,
+      USERPROFILE: root,
+      CDS_MCP_MODEL: 'fixture/not-the-bundle-model',
+      CDS_MCP_RERANK_ENABLED: 'false',
+      NODE_OPTIONS: `--import "${networkGuardUrl}" --import "${setup}"`
+    }
+    delete env.CDS_MCP_OFFLINE_DIR
+    return { root, model, modelDir, bundleDir, env }
+  }
+
+  for (const state of [
+    'missing',
+    'partial',
+    'corrupt',
+    'mismatched',
+    'invalid lock',
+    'invalid ONNX'
+  ]) {
+    for (const control of ['flag', 'environment']) {
+      test(`${state} query model fails locally with offline ${control}`, async (t) => {
+        const { root, model, modelDir, bundleDir, env } = await fixture(t, state)
+        const result = await runCliCommand(
+          control === 'flag'
+            ? ['--offline', 'search_docs', 'documentation']
+            : ['search_docs', 'documentation'],
+          {
+            cwd: root,
+            env: {
+              ...env,
+              CDS_MCP_OFFLINE: control === 'flag' ? 'false' : 'true',
+              // Exercise override and cross-bundle cache discovery in separate processes.
+              ...(control === 'environment' ? { CDS_MCP_OFFLINE_DIR: bundleDir } : {})
+            }
+          }
+        )
+        assert.equal(result.code, 1, result.stderr)
+        assert.equal(result.stdout, '')
+        assert(result.stderr.includes(`query embedding model "${model}"`), result.stderr)
+        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
+        assert(result.stderr.includes(`cds-mcp --download --model "${model}"`), result.stderr)
+        assert.match(result.stderr, /Network attempts: 0/)
+        assert.doesNotMatch(result.stderr, /Unexpected network access/)
+        if (state === 'missing') assert.match(result.stderr, /not available in offline mode/)
+        if (state === 'partial' || state === 'corrupt')
+          assert.match(result.stderr, /failed integrity checks.*Missing or invalid files/)
+        if (state === 'mismatched')
+          assert.match(result.stderr, /contains fixture\/another-model, not/)
+        if (state === 'invalid lock')
+          assert.match(result.stderr, /Cannot read embedding model lock/)
+        if (state === 'invalid ONNX') assert.match(result.stderr, /ONNX|Protobuf|protobuf/)
+        if (state !== 'missing') assert(result.stderr.includes(modelDir), result.stderr)
+        assert.equal(
+          JSON.parse(await fs.readFile(join(bundleDir, 'code-chunks.json'), 'utf8')).model,
+          model
+        )
+      })
+    }
+  }
+
+  test('online absence still reaches the normal AI provisioning path', async (t) => {
+    const { root, model, env } = await fixture(t, 'missing')
+    const result = await runCliCommand(['search_docs', 'documentation'], {
+      cwd: root,
+      env: { ...env, CDS_MCP_OFFLINE: 'false' }
+    })
+    assert.equal(result.code, 1, result.stderr)
+    assert(result.stderr.includes(model), result.stderr)
+    assert.match(result.stderr, /Failed to provision embedding model/)
+    assert.match(result.stderr, /Network attempts: [1-9]\d*/)
+    assert.doesNotMatch(result.stderr, /Offline mode prevents downloading or repairing model files/)
+  })
+
+  for (const state of ['missing', 'corrupt']) {
+    test(`${state} cached documentation fails without network repair or file deletion`, async (t) => {
+      const { root, bundleDir, env } = await fixture(t, 'missing')
+      const jsonPath = join(bundleDir, 'code-chunks.json')
+      if (state === 'missing') await fs.rm(join(root, 'bundles'), { recursive: true })
+      else await fs.writeFile(jsonPath, '{')
+      const result = await runCliCommand(['--offline', 'search_docs', 'documentation'], {
+        cwd: root,
+        env: { ...env, CDS_MCP_OFFLINE: 'false' }
+      })
+      assert.equal(result.code, 1, result.stderr)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, /Offline mode prevents downloading or repairing documentation/)
+      assert.match(result.stderr, /cds-mcp --download --model/)
+      assert.match(result.stderr, /Network attempts: 0/)
+      if (state === 'corrupt') assert.equal(await fs.readFile(jsonPath, 'utf8'), '{')
+    })
+  }
+})
 
 describe('offline mode', () => {
   let ctx
@@ -31,13 +188,16 @@ describe('offline mode', () => {
   for (const download of ['--download', '--download-embeddings']) {
     for (const offline of ['flag', 'environment']) {
       test(`${download} rejects offline ${offline} before initialization`, async () => {
-        const rejectImports = `data:text/javascript,${encodeURIComponent(`
-          const { registerHooks } = await import('node:module')
-          registerHooks({ resolve(specifier, context, nextResolve) {
+        const loader = `data:text/javascript,${encodeURIComponent(`
+          export function resolve(specifier, context, nextResolve) {
             if (specifier.endsWith('/lib/run.js') || specifier.endsWith('/lib/searchMarkdownDocs.js'))
               throw new Error('Unexpected resource initialization')
             return nextResolve(specifier, context)
-          } })
+          }
+        `)}`
+        const rejectImports = `data:text/javascript,${encodeURIComponent(`
+          const { register } = await import('node:module')
+          register(${JSON.stringify(loader)})
         `)}`
         const result = await runCliCommand(
           offline === 'flag' ? ['--offline', download] : [download],
@@ -214,6 +374,20 @@ describe('offline mode', () => {
         assert.equal(hybridSearch.mock.calls.at(-1).arguments[1].model, 'fixture/generated-model')
       }
       assert.equal(loadChunks.mock.callCount(), 2)
+      assert.equal(fetchMock.mock.callCount(), 0)
+    })
+    test('local documentation errors preserve their cause and do not reach model loading', async () => {
+      const cause = new Error('Unreadable code-chunks.json')
+      loadChunks.mock.mockImplementationOnce(async () => {
+        throw cause
+      })
+      await assert.rejects(offlineSearch('documentation'), (error) => {
+        assert.equal(error.cause, cause)
+        assert.match(error.message, /Unreadable code-chunks.json/)
+        assert.match(error.message, /Correct CDS_MCP_OFFLINE_DIR/)
+        return true
+      })
+      assert.equal(hybridSearch.mock.callCount(), 0)
       assert.equal(fetchMock.mock.callCount(), 0)
     })
   })

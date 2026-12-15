@@ -6,6 +6,7 @@ const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 const calls = []
 let queryError
 let disconnectError
+let connectError
 const callerRoot = '/caller-project'
 mock.module('@sap/cds', {
   defaultExport: {
@@ -13,6 +14,7 @@ mock.module('@sap/cds', {
     connect: {
       to: async (name, options) => {
         calls.push({ name, options })
+        if (connectError) throw connectError
         const db = {
           options,
           disconnected: false,
@@ -32,8 +34,13 @@ mock.module('@sap/cds', {
     }
   }
 })
-const { getQueryDb, closeQueryDb, prepareQueryModel, MODEL_CACHE_ROOT } =
-  await import('../lib/calculateEmbeddings.js')
+const {
+  default: calculateEmbeddings,
+  getQueryDb,
+  closeQueryDb,
+  prepareQueryModel,
+  MODEL_CACHE_ROOT
+} = await import('../lib/calculateEmbeddings.js')
 const { default: cds } = await import('@sap/cds')
 
 test('SQLite delegates cache selection to AI with a package-root lookup override', async () => {
@@ -82,4 +89,62 @@ test('a disconnect failure does not retain a disconnected query database', async
   }
   assert.notEqual(await getQueryDb('fixture/cleanup'), db)
   await closeQueryDb()
+})
+
+test('offline controls pass the AI policy and replace an online cached connection', async () => {
+  const saved = process.env.CDS_MCP_OFFLINE
+  const online = await getQueryDb('fixture/policy')
+  try {
+    process.env.CDS_MCP_OFFLINE = 'true'
+    const offline = await getQueryDb('fixture/policy')
+    assert.equal(online.disconnected, true)
+    assert.equal(offline.options.embedding.offline, true)
+    assert.equal(offline.options.embedding.root, packageRoot)
+    assert.equal(await getQueryDb('fixture/policy'), offline)
+    process.env.CDS_MCP_OFFLINE = 'false'
+    process.argv.push('--offline')
+    assert.equal(await getQueryDb('fixture/policy'), offline)
+  } finally {
+    if (process.argv.at(-1) === '--offline') process.argv.pop()
+    if (saved === undefined) delete process.env.CDS_MCP_OFFLINE
+    else process.env.CDS_MCP_OFFLINE = saved
+    await closeQueryDb()
+  }
+})
+
+for (const phase of ['connect', 'query']) {
+  test(`offline ${phase} errors retain the AI cause and bundle encoder`, async () => {
+    const saved = process.env.CDS_MCP_OFFLINE
+    const cause = new Error('Invalid local model at /isolated/model.onnx')
+    try {
+      process.env.CDS_MCP_OFFLINE = 'true'
+      if (phase === 'connect') connectError = cause
+      else queryError = cause
+      await assert.rejects(calculateEmbeddings('query', 'fixture/bundle-encoder'), (error) => {
+        assert.equal(error.cause, cause)
+        assert.match(error.message, /Offline mode prevents downloading or repairing/)
+        assert.match(error.message, /\/isolated\/model.onnx/)
+        assert.match(error.message, /cds-mcp --download --model "fixture\/bundle-encoder"/)
+        return true
+      })
+    } finally {
+      connectError = queryError = undefined
+      if (saved === undefined) delete process.env.CDS_MCP_OFFLINE
+      else process.env.CDS_MCP_OFFLINE = saved
+      await closeQueryDb()
+    }
+  })
+}
+
+test('online query errors keep their original identity', async () => {
+  queryError = new Error('Unrelated database error')
+  try {
+    await assert.rejects(
+      calculateEmbeddings('query', 'fixture/online'),
+      (error) => error === queryError
+    )
+  } finally {
+    queryError = undefined
+    await closeQueryDb()
+  }
 })
