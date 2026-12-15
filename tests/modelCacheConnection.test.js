@@ -62,6 +62,7 @@ test('a query-model probe failure retains its cause and closes the database', as
   try {
     await assert.rejects(prepareQueryModel('fixture/broken'), (error) => {
       assert.match(error.message, /fixture\/broken/)
+      assert.match(error.message, /Invalid ONNX model/)
       assert.equal(error.cause, queryError)
       return true
     })

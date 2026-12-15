@@ -106,6 +106,7 @@ describe('search resource preparation', () => {
     assert.equal(result.code, 1)
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /Failed to prepare query embedding model "fixture\/bundle-encoder"/)
+    assert.match(result.stderr, /Query model load failed/)
     assert.equal((await resources.events()).at(-1).kind, 'disconnect')
   })
 
