@@ -59,9 +59,19 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
         if (state === 'corrupt ONNX' || state === 'missing external weights')
           await fs.writeFile(join(dir, 'onnx', 'model_quantized.onnx'), 'invalid ONNX')
         const script = `
-          const { env } = await import('@huggingface/transformers')
+          const transformers = await import('@huggingface/transformers')
+          const { env } = transformers
           env.localModelPath = ${JSON.stringify(join(root, 'models'))}
           env.cacheDir = ${JSON.stringify(join(root, 'cache'))}
+          // Without a valid model fixture, its missing ONNX error can win the race.
+          // Keep the real tokenizer loader and replace only the model in tokenizer cases.
+          if (${JSON.stringify(state)}.includes('tokenizer')) {
+            const { mock } = await import('node:test')
+            mock.module('@huggingface/transformers', { namedExports: {
+              ...transformers,
+              AutoModelForSequenceClassification: { from_pretrained: async () => () => ({}) }
+            } })
+          }
           const { getReranker } = await import(${JSON.stringify(new URL('../lib/rerank.js', import.meta.url).href)})
           try { await getReranker(); process.stdout.write('Unexpected success') }
           catch (error) {
@@ -73,6 +83,7 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
         const result = spawnSync(
           process.execPath,
           [
+            '--experimental-test-module-mocks',
             '--import',
             networkGuardUrl,
             '--input-type=module',
@@ -103,6 +114,10 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
         assert.match(result.stderr, /model recorded in the selected code-chunks.json/)
         assert.match(result.stderr, /Network attempts: 0/)
         assert.doesNotMatch(result.stderr, /Unexpected network access/)
+        if (state === 'missing tokenizer') assert.match(result.stderr, /tokenizer_config.json/)
+        if (state === 'partial tokenizer') assert.match(result.stderr, /tokenizer.json/)
+        if (state === 'corrupt tokenizer' || state === 'corrupt config')
+          assert.match(result.stderr, /JSON|Unexpected|Expected property/)
         if (state === 'missing model') assert.match(result.stderr, /model_quantized.onnx/)
         if (state === 'missing external weights')
           assert.match(result.stderr, /model_quantized.onnx_data/)
