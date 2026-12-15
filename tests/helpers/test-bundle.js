@@ -148,10 +148,41 @@ async function mockPreparationResources() {
     await record({ kind: `${kind}-start`, model, options })
     await new Promise((resolve) => setTimeout(resolve, 30))
     if (process.env.CDS_MCP_TEST_RERANK_FAILURE === kind) throw new Error(`${kind} load failed`)
+    const dir = join(root, 'rerank', model.replaceAll('/', '--'))
+    const files =
+      kind === 'tokenizer'
+        ? ['tokenizer.json', 'tokenizer_config.json']
+        : [
+            `model_${options.dtype}.onnx`,
+            ...(options.use_external_data_format ? [`model_${options.dtype}.onnx_data`] : [])
+          ]
+    for (const name of files) {
+      const file = join(dir, name)
+      if (options?.local_files_only) {
+        if ((await fs.readFile(file, 'utf8')) !== 'prepared')
+          throw new Error(`Invalid local file: ${file}`)
+      } else {
+        await record({ kind: `${kind}-download`, model, file })
+        await fs.mkdir(dir, { recursive: true })
+        await fs.writeFile(file, 'prepared')
+      }
+    }
     await record({ kind: `${kind}-ready`, model })
   }
   mock.module('@huggingface/transformers', {
     namedExports: {
+      AutoConfig: { from_pretrained: async () => ({ model_type: 'bert' }) },
+      ModelRegistry: {
+        get_file_metadata: async (model, file) => ({
+          exists: await fs
+            .access(join(root, 'rerank', model.replaceAll('/', '--'), file.replace('onnx/', '')))
+            .then(
+              () => true,
+              () => false
+            )
+        }),
+        get_model_files: async (_model, { dtype }) => [`onnx/model_${dtype}.onnx_data`]
+      },
       AutoTokenizer: {
         from_pretrained: async (model, options) => {
           await load('tokenizer', model, options)
@@ -191,6 +222,8 @@ export async function seedPreparationFixture() {
   const script = `data:text/javascript,${encodeURIComponent(`await (${mockPreparationResources.toString()})()`)}`
   const env = {
     ...process.env,
+    HOME: root,
+    USERPROFILE: root,
     CDS_MCP_MODEL: 'fixture/requested',
     CDS_MCP_OFFLINE: 'false',
     CDS_MCP_RERANK_ENABLED: 'false',
@@ -204,7 +237,14 @@ export async function seedPreparationFixture() {
     run: (args, extraEnv = {}) =>
       runCliCommand(args, {
         env: { ...env, ...extraEnv },
-        execArgv: ['--experimental-test-module-mocks', '--import', script]
+        execArgv: [
+          '--experimental-test-module-mocks',
+          '--import',
+          script,
+          ...(args.includes('--offline') || extraEnv.CDS_MCP_OFFLINE === 'true'
+            ? ['--import', networkGuardUrl]
+            : [])
+        ]
       }),
     events: async () =>
       (await readFile(join(root, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse),

@@ -138,7 +138,66 @@ describe('search resource preparation', () => {
     const model = events.find((event) => event.kind === 'reranker-start')
     assert.equal(model.model, 'fixture/reranker')
     assert.deepEqual(model.options, { dtype: 'fp32', use_external_data_format: true })
+    for (const control of ['flag', 'environment']) {
+      const before = (await resources.events()).length
+      const searched = await resources.run(
+        control === 'flag' ? ['--offline', 'search_docs', 'CDS'] : ['search_docs', 'CDS'],
+        {
+          CDS_MCP_OFFLINE: control === 'environment' ? 'true' : 'false',
+          CDS_MCP_MODEL: 'fixture/not-the-selected-encoder',
+          CDS_MCP_RERANK_ENABLED: 'true',
+          CDS_MCP_RERANK_MODEL: 'fixture/reranker',
+          CDS_MCP_RERANK_DTYPE: 'fp32',
+          CDS_MCP_RERANK_EXTERNAL_DATA: 'true'
+        }
+      )
+      assert.equal(searched.code, 0, searched.stderr)
+      assert.match(searched.stdout, /CDS associations/)
+      assert.match(searched.stderr, /Network attempts: 0/)
+      const searchEvents = (await resources.events()).slice(before)
+      assert.equal(
+        searchEvents.some((event) => event.kind.endsWith('-download')),
+        false
+      )
+      assert.equal(
+        searchEvents.find((event) => event.kind === 'connect').model,
+        'fixture/bundle-encoder'
+      )
+      assert.deepEqual(searchEvents.find((event) => event.kind === 'tokenizer-start').options, {
+        local_files_only: true
+      })
+      assert.deepEqual(searchEvents.find((event) => event.kind === 'reranker-start').options, {
+        dtype: 'fp32',
+        use_external_data_format: true,
+        local_files_only: true
+      })
+    }
   })
+
+  for (const file of ['tokenizer.json', 'model_fp32.onnx', 'model_fp32.onnx_data']) {
+    for (const state of ['missing', 'corrupt']) {
+      test(`${state} prepared reranker ${file} fails offline without success output`, async (t) => {
+        const resources = await fixture(t)
+        const settings = {
+          CDS_MCP_RERANK_ENABLED: 'true',
+          CDS_MCP_RERANK_MODEL: 'fixture/reranker',
+          CDS_MCP_RERANK_DTYPE: 'fp32',
+          CDS_MCP_RERANK_EXTERNAL_DATA: 'true'
+        }
+        assert.equal((await resources.run(['--download'], settings)).code, 0)
+        const path = join(resources.root, 'rerank', 'fixture--reranker', file)
+        if (state === 'missing') await fs.unlink(path)
+        else await fs.writeFile(path, 'corrupt')
+        const result = await resources.run(['--offline', 'search_docs', 'CDS'], settings)
+        assert.equal(result.code, 1, result.stderr)
+        assert.equal(result.stdout, '')
+        assert.match(result.stderr, /Failed to load reranker model "fixture\/reranker"/)
+        assert(result.stderr.includes(file), result.stderr)
+        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
+        assert.match(result.stderr, /Network attempts: 0/)
+      })
+    }
+  }
 
   for (const kind of ['tokenizer', 'reranker']) {
     test(`${kind} preparation failure returns nonzero without success JSON`, async (t) => {

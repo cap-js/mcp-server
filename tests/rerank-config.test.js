@@ -20,6 +20,8 @@ let modelCallCount = 0
 // mock.module must precede the dynamic import of rerank.js (which statically imports this).
 mock.module('@huggingface/transformers', {
   namedExports: {
+    AutoConfig: {},
+    ModelRegistry: {},
     AutoTokenizer: {
       from_pretrained: async (model) => {
         pretrainedCalls.push({ kind: 'tokenizer', model })

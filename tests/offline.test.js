@@ -6,6 +6,107 @@ import { join } from 'node:path'
 import { getActiveModel } from '../lib/calculateEmbeddings.js'
 import { seedCliTestBundle, runCliCommand, networkGuardUrl } from './helpers/test-bundle.js'
 import { randomUUID, createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+
+describe('isolated offline rerankers with real HuggingFace loaders', () => {
+  for (const state of [
+    'missing tokenizer',
+    'missing model',
+    'partial tokenizer',
+    'corrupt config',
+    'corrupt ONNX',
+    'missing external weights'
+  ]) {
+    for (const control of ['flag', 'environment']) {
+      test(`${state} fails locally with offline ${control}`, async (t) => {
+        const root = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-local-reranker-'))
+        t.after(() => fs.rm(root, { recursive: true, force: true }))
+        const model = `fixture/reranker-${randomUUID()}`
+        const dir = join(root, 'models', ...model.split('/'))
+        await fs.mkdir(join(dir, 'onnx'), { recursive: true })
+        await fs.writeFile(
+          join(dir, 'config.json'),
+          state === 'corrupt config' ? '{' : JSON.stringify({ model_type: 'bert' })
+        )
+        if (state !== 'missing tokenizer') {
+          await fs.writeFile(
+            join(dir, 'tokenizer_config.json'),
+            JSON.stringify({ tokenizer_class: 'BertTokenizer' })
+          )
+          if (state !== 'partial tokenizer')
+            await fs.writeFile(
+              join(dir, 'tokenizer.json'),
+              JSON.stringify({
+                version: '1.0',
+                added_tokens: [],
+                normalizer: null,
+                pre_tokenizer: null,
+                post_processor: null,
+                decoder: null,
+                model: {
+                  type: 'WordPiece',
+                  vocab: { '[UNK]': 0, '[CLS]': 1, '[SEP]': 2, '[PAD]': 3 },
+                  unk_token: '[UNK]',
+                  continuing_subword_prefix: '##',
+                  max_input_chars_per_word: 100
+                }
+              })
+            )
+        }
+        if (state === 'corrupt ONNX' || state === 'missing external weights')
+          await fs.writeFile(join(dir, 'onnx', 'model_quantized.onnx'), 'invalid ONNX')
+        const script = `
+          const { env } = await import('@huggingface/transformers')
+          env.localModelPath = ${JSON.stringify(join(root, 'models'))}
+          env.cacheDir = ${JSON.stringify(join(root, 'cache'))}
+          const { getReranker } = await import(${JSON.stringify(new URL('../lib/rerank.js', import.meta.url).href)})
+          try { await getReranker(); process.stdout.write('Unexpected success') }
+          catch (error) {
+            if (!error.cause) throw new Error('Missing cause')
+            process.stderr.write(error.message + '\\n')
+            process.exitCode = 1
+          }
+        `
+        const result = spawnSync(
+          process.execPath,
+          [
+            '--import',
+            networkGuardUrl,
+            '--input-type=module',
+            '--eval',
+            script,
+            ...(control === 'flag' ? ['--', '--offline'] : [])
+          ],
+          {
+            env: {
+              ...process.env,
+              HOME: root,
+              USERPROFILE: root,
+              CDS_MCP_OFFLINE: control === 'environment' ? 'true' : 'false',
+              CDS_MCP_RERANK_MODEL: model,
+              CDS_MCP_RERANK_EXTERNAL_DATA: state === 'missing external weights' ? 'true' : 'false'
+            },
+            encoding: 'utf8',
+            timeout: 30000
+          }
+        )
+        assert.equal(result.status, 1, result.stderr)
+        assert.equal(result.stdout, '')
+        assert(result.stderr.includes(`reranker model "${model}"`), result.stderr)
+        assert.match(result.stderr, /Offline mode prevents downloading or repairing model files/)
+        assert.match(result.stderr, /Disable offline mode and run cds-mcp --download/)
+        assert.match(result.stderr, /CDS_MCP_RERANK_ENABLED=true/)
+        assert.match(result.stderr, /model recorded in the selected code-chunks.json/)
+        assert.match(result.stderr, /Network attempts: 0/)
+        assert.doesNotMatch(result.stderr, /Unexpected network access/)
+        if (state === 'missing model') assert.match(result.stderr, /model_quantized.onnx/)
+        if (state === 'missing external weights')
+          assert.match(result.stderr, /model_quantized.onnx_data/)
+        if (state === 'corrupt ONNX') assert.match(result.stderr, /ONNX|Protobuf|protobuf/)
+      })
+    }
+  }
+})
 
 const noFetchEnv = {
   ...process.env,
