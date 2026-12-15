@@ -307,7 +307,7 @@ describe('isolated offline query models with real AI', () => {
   })
 
   for (const state of ['missing', 'corrupt']) {
-    test(`${state} cached documentation fails without network repair or file deletion`, async (t) => {
+    test(`${state} locally cached embeddings fail without network repair or file deletion`, async (t) => {
       const { root, bundleDir, env } = await fixture(t, 'missing')
       const jsonPath = join(bundleDir, 'code-chunks.json')
       if (state === 'missing') await fs.rm(join(root, 'bundles'), { recursive: true })
@@ -318,7 +318,8 @@ describe('isolated offline query models with real AI', () => {
       })
       assert.equal(result.code, 1, result.stderr)
       assert.equal(result.stdout, '')
-      assert.match(result.stderr, /Offline mode prevents downloading or repairing documentation/)
+      assert.match(result.stderr, /Cannot load locally cached embeddings/)
+      assert.match(result.stderr, /Offline mode prevents downloading or repairing embeddings/)
       assert.match(result.stderr, /cds-mcp --download --model/)
       assert.match(result.stderr, /Network attempts: 0/)
       if (state === 'missing') {
@@ -454,7 +455,7 @@ describe('offline mode', () => {
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('Corrupted files'), result.stderr)
       assert(result.stderr.includes(dir), result.stderr)
-      assert.match(result.stderr, /prevents downloading or repairing documentation/)
+      assert.match(result.stderr, /prevents downloading or repairing embeddings/)
       assert.match(result.stderr, /Network attempts: 0/)
       assert(!result.stderr.includes('fetch disabled'), result.stderr)
       assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
@@ -538,7 +539,7 @@ describe('offline mode', () => {
       assert.equal(loadChunks.mock.callCount(), 2)
       assert.equal(fetchMock.mock.callCount(), 0)
     })
-    test('local documentation errors preserve their cause and do not reach model loading', async () => {
+    test('locally cached embeddings errors preserve their cause and do not reach model loading', async () => {
       const cause = new Error('Unreadable code-chunks.json')
       loadChunks.mock.mockImplementationOnce(async () => {
         throw cause

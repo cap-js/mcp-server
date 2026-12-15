@@ -166,8 +166,8 @@ opencode mcp add --global cds-mcp \
 
 | Variable | Description |
 | --- | --- |
-| `CDS_MCP_OFFLINE` | Set to `true` to use local documentation, query-model, and enabled reranker files only. No runtime network requests or repairs occur during startup or search. Accepts `true` or `false`; same as `--offline`. |
-| `CDS_MCP_OFFLINE_DIR` | In offline mode, select documentation from this folder (`code-chunks.json` and `code-chunks.bin`). This does not supply query-model or reranker files. |
+| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings and local query-model and enabled reranker files only. No runtime network requests or repairs occur during startup or search. Accepts `true` or `false`; same as `--offline`. |
+| `CDS_MCP_OFFLINE_DIR` | In offline mode, use the locally cached embeddings in this folder (`code-chunks.json` and `code-chunks.bin`). This does not supply query-model or reranker files. |
 | `CDS_MCP_MODEL` | Non-empty embedding model name. |
 | `CDS_MCP_MANIFEST_TIMEOUT` | Manifest request timeout in positive integer milliseconds. Defaults to `15000`. |
 | `CDS_MCP_DOWNLOAD_TIMEOUT` | Bundle response-header timeout in positive integer milliseconds. Defaults to `30000`. |
@@ -216,17 +216,17 @@ cds-mcp search_model . Books entity
 
 #### Offline search
 
-`--offline` uses documentation embeddings that are already present in the cache or
-in `CDS_MCP_OFFLINE_DIR`. If no embeddings are found, the search returns an error.
-Offline search does not generate, download, or repair documentation embeddings.
+`--offline` uses locally cached embeddings, including those in `CDS_MCP_OFFLINE_DIR`.
+If no embeddings are found, the search returns an error.
+Offline search does not generate, download, or repair embeddings.
 Existing bundles can be used directly; running `--download` first is not required.
 The matching query model and any enabled reranker must also be available locally.
 
 #### Optional online preparation
 
-Run `cds-mcp --download` with network access to prepare the documentation bundle and
+Run `cds-mcp --download` with network access to prepare the embeddings bundle and
 its query embedding model. The command validates the bundle and runs an embedding
-probe, even when the documentation is already current. If the documentation server
+probe, even when the locally cached embeddings are current. If the embeddings server
 is unavailable, preparation uses the encoder recorded in the selected cached bundle.
 Older bundles without a model name use the configured embedding model.
 
@@ -236,7 +236,7 @@ Disabled rerankers are not loaded. `--download-embeddings` is an alias for `--do
 Success returns JSON with `updated`, `commitId`, and `localDir`. Preparation failures
 write an error to stderr and return a nonzero exit code.
 
-For example, prepare online before a local-only documentation search. Use `--model`
+For example, prepare online before a search with locally cached embeddings. Use `--model`
 or `CDS_MCP_MODEL` to select a custom embedding model:
 
 ```sh
@@ -259,21 +259,21 @@ cds-mcp --offline search_docs "CDS associations"
 Disable offline mode for preparation. Keep the prepared caches and model settings
 for the later search. `--model` takes precedence over `CDS_MCP_MODEL`.
 `--offline` and `CDS_MCP_OFFLINE=true` prevent runtime network access during startup
-and search. They prevent documentation updates, remote metadata requests, and
+and search. They prevent embeddings updates, remote metadata requests, and
 query-model, tokenizer, and reranker downloads or repairs. Both download spellings
 reject either offline control before resource initialization. Disable `--offline`
 and unset `CDS_MCP_OFFLINE` (or set it to `false`) for online preparation.
 
-Missing, incomplete, or corrupt local documentation and models fail locally without
-network repair. Errors name the resource and give an online `cds-mcp --download`
+Missing, incomplete, or corrupt locally cached embeddings or model files cause a local
+error without network repair. Errors name the resource and give an online `cds-mcp --download`
 recovery hint. Use the query encoder recorded in the selected `code-chunks.json`
 with `--model`; a cached fallback can name a different encoder from `CDS_MCP_MODEL`.
 For reranker errors, keep reranking enabled and use the model, data type, and external
 weight settings shown in the error. Do not disable reranking to hide a load failure.
 For invalid local model overrides, follow the underlying error's correction first.
-`CDS_MCP_OFFLINE_DIR` selects documentation files only; the query model still uses
+`CDS_MCP_OFFLINE_DIR` selects locally cached embeddings only; the query model still uses
 the AI model cache and must match the encoder in `code-chunks.json`. Offline search
-preserves these documentation files, including corrupt files, for diagnosis.
+preserves these embeddings files, including corrupt files, for diagnosis.
 
 CLI failures write diagnostics to stderr and return a nonzero exit code. MCP errors
 use the protocol response; diagnostics do not replace protocol output.

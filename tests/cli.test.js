@@ -336,7 +336,7 @@ describe('CLI usage', () => {
     assert(result.stdout.includes('--help'), 'Should list --help option')
     assert(result.stdout.includes('search_model'), 'Should list search_model tool')
     assert(result.stdout.includes('createCapireEmbeddings'), 'Should list embedding command')
-    assert.match(result.stdout, /Offline startup and search use local documentation/)
+    assert.match(result.stdout, /Offline startup and search use locally cached embeddings/)
     assert.match(result.stdout, /enabled reranker files only/)
     assert.match(result.stdout, /Package-manager downloads before/)
     assert.doesNotMatch(result.stdout, /not yet enforced/)

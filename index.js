@@ -20,9 +20,9 @@ const helpText = `Usage: cds-mcp [options] [tool] [args...]
 Options:
   -h, --help                 Show this help message
   -v, --version              Show version number
-      --download             Prepare documentation, its query model, and the enabled reranker
+      --download             Prepare embeddings, their query model, and the enabled reranker
       --download-embeddings  Alias for --download
-      --offline              Use local documentation and model files only; no runtime network
+      --offline              Use locally cached embeddings and local model files only
       --model <name>         Embedding model (e.g. org/model); default: BAAI/bge-small-en-v1.5
 
 Environment variables:
@@ -51,11 +51,12 @@ Commands:
 
 Online preparation requires offline mode to be disabled. Neither download spelling
 can be combined with --offline or CDS_MCP_OFFLINE=true.
-Offline startup and search use local documentation, query-model, tokenizer, and
-enabled reranker files only. Missing or invalid files fail without network repair.
+Offline startup and search use locally cached embeddings and local query-model,
+tokenizer, and enabled reranker files only. No runtime network requests occur.
+Missing or invalid files fail without network repair.
 Disable offline mode and run cds-mcp --download with the same reranker settings;
 select the query encoder recorded in the chosen code-chunks.json with --model.
-CDS_MCP_OFFLINE_DIR supplies documentation only. Package-manager downloads before
+CDS_MCP_OFFLINE_DIR supplies locally cached embeddings only. Package-manager downloads before
 cds-mcp starts (including npx downloads) are not covered by offline mode.`
 
 const isEmbeddingCommand = process.argv[2] === 'createCapireEmbeddings'
