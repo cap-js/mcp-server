@@ -166,8 +166,8 @@ opencode mcp add --global cds-mcp \
 
 | Variable | Description |
 | --- | --- |
-| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings without checking for updates. Accepts `true` or `false`. |
-| `CDS_MCP_OFFLINE_DIR` | In offline mode, use this folder instead of the local cache. |
+| `CDS_MCP_OFFLINE` | Set to `true` to use local documentation, query-model, and enabled reranker files only. No runtime network requests or repairs occur during startup or search. Accepts `true` or `false`; same as `--offline`. |
+| `CDS_MCP_OFFLINE_DIR` | In offline mode, select documentation from this folder (`code-chunks.json` and `code-chunks.bin`). This does not supply query-model or reranker files. |
 | `CDS_MCP_MODEL` | Non-empty embedding model name. |
 | `CDS_MCP_MANIFEST_TIMEOUT` | Manifest request timeout in positive integer milliseconds. Defaults to `15000`. |
 | `CDS_MCP_DOWNLOAD_TIMEOUT` | Bundle response-header timeout in positive integer milliseconds. Defaults to `30000`. |
@@ -228,7 +228,8 @@ Disabled rerankers are not loaded. `--download-embeddings` is an alias for `--do
 Success returns JSON with `updated`, `commitId`, and `localDir`. Preparation failures
 write an error to stderr and return a nonzero exit code.
 
-For example, prepare online before a local-only documentation and query-model search:
+For example, prepare online before a local-only documentation search. Use `--model`
+or `CDS_MCP_MODEL` to select a custom embedding model:
 
 ```sh
 cds-mcp --download --model BAAI/bge-small-en-v1.5
@@ -242,25 +243,36 @@ export CDS_MCP_MODEL=BAAI/bge-small-en-v1.5
 export CDS_MCP_RERANK_ENABLED=true
 export CDS_MCP_RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 export CDS_MCP_RERANK_DTYPE=q8
+export CDS_MCP_RERANK_EXTERNAL_DATA=false
 cds-mcp --download
 cds-mcp --offline search_docs "CDS associations"
 ```
 
 Disable offline mode for preparation. Keep the prepared caches and model settings
 for the later search. `--model` takes precedence over `CDS_MCP_MODEL`.
-`--offline` and `CDS_MCP_OFFLINE=true` prevent documentation updates and query-model
-downloads or repairs. Both download spellings reject either offline control before
-resource initialization. Disable offline mode for online preparation.
+`--offline` and `CDS_MCP_OFFLINE=true` prevent runtime network access during startup
+and search. They prevent documentation updates, remote metadata requests, and
+query-model, tokenizer, and reranker downloads or repairs. Both download spellings
+reject either offline control before resource initialization. Disable `--offline`
+and unset `CDS_MCP_OFFLINE` (or set it to `false`) for online preparation.
 
-Missing or invalid local documentation and query models fail locally. Errors name
-the resource and give a `cds-mcp --download --model <name>` recovery command.
+Missing, incomplete, or corrupt local documentation and models fail locally without
+network repair. Errors name the resource and give an online `cds-mcp --download`
+recovery hint. Use the query encoder recorded in the selected `code-chunks.json`
+with `--model`; a cached fallback can name a different encoder from `CDS_MCP_MODEL`.
+For reranker errors, keep reranking enabled and use the model, data type, and external
+weight settings shown in the error. Do not disable reranking to hide a load failure.
 For invalid local model overrides, follow the underlying error's correction first.
 `CDS_MCP_OFFLINE_DIR` selects documentation files only; the query model still uses
 the AI model cache and must match the encoder in `code-chunks.json`. Offline search
 preserves these documentation files, including corrupt files, for diagnosis.
 
-Local-only reranker loading is not yet enforced. With reranking enabled, missing
-reranker or tokenizer files can still cause network access during offline search.
+CLI failures write diagnostics to stderr and return a nonzero exit code. MCP errors
+use the protocol response; diagnostics do not replace protocol output.
+
+The offline contract starts when `cds-mcp` runs. Package-manager downloads, including
+downloads that `npx` starts before the server runs, are not covered. Install the
+package before you disconnect from the network.
 
 ## Available Tools
 
