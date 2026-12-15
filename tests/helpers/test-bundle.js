@@ -291,7 +291,8 @@ export async function buildTestBundle({
 } = {}) {
   const { default: calculateEmbeddings, getActiveModel } =
     await import('../../lib/calculateEmbeddings.js')
-  const vecs = await Promise.all(chunks.map((chunk) => calculateEmbeddings(chunk)))
+  const vecs = []
+  for (const chunk of chunks) vecs.push(await calculateEmbeddings(chunk))
   const dim = vecs[0].length
   const flat = new Float32Array(chunks.length * dim)
   for (let i = 0; i < vecs.length; i++) flat.set(vecs[i], i * dim)
