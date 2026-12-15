@@ -153,6 +153,7 @@ describe('isolated offline rerankers with real HuggingFace loaders', () => {
       }
     )
     assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /Unexpected network access/)
     assert.match(result.stderr, /Network attempts: [1-9]\d*/)
     assert.match(result.stderr, /cross-encoder.*ONNX/)
     assert.match(result.stderr, /CDS_MCP_RERANK_DTYPE=fp32/)
@@ -324,6 +325,7 @@ describe('isolated offline query models with real AI', () => {
       }
       if (state === 'corrupt') {
         assert.match(result.stderr, /Corrupted files/)
+        assert(result.stderr.includes(bundleDir), result.stderr)
         assert.equal(await fs.readFile(jsonPath, 'utf8'), '{')
       }
     })
@@ -450,6 +452,7 @@ describe('offline mode', () => {
       })
       assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('Corrupted files'), result.stderr)
+      assert(result.stderr.includes(dir), result.stderr)
       assert.match(result.stderr, /Network attempts: 0/)
       assert(!result.stderr.includes('fetch disabled'), result.stderr)
       assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
