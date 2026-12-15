@@ -222,63 +222,16 @@ embeddings folder.
 
 #### Optional online preparation
 
-Run `cds-mcp --download` with network access to prepare the embeddings bundle and
-its query embedding model. The command validates the bundle and runs an embedding
-probe, even when the locally cached embeddings are current. If the embeddings server
-is unavailable, preparation uses the encoder recorded in the selected cached bundle.
-Older bundles without a model name use the configured embedding model.
-
-When `CDS_MCP_RERANK_ENABLED=true`, the command also waits for the configured
-reranker and tokenizer, with the selected data type and external weight files.
-Disabled rerankers are not loaded. `--download-embeddings` is an alias for `--download`.
-Success returns JSON with `updated`, `commitId`, and `localDir`. Preparation failures
-write an error to stderr and return a nonzero exit code.
-
-For example, prepare online before a search with locally cached embeddings. Use `--model`
-or `CDS_MCP_MODEL` to select a custom embedding model:
+Run `cds-mcp --download` online to download embeddings and their query model, plus
+the reranker when `CDS_MCP_RERANK_ENABLED=true`. Disable offline mode first.
 
 ```sh
-cds-mcp --download --model BAAI/bge-small-en-v1.5
-cds-mcp --offline --model BAAI/bge-small-en-v1.5 search_docs "CDS associations"
-```
-
-For reranked search, use the same settings for both commands:
-
-```sh
-export CDS_MCP_MODEL=BAAI/bge-small-en-v1.5
-export CDS_MCP_RERANK_ENABLED=true
-export CDS_MCP_RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
-export CDS_MCP_RERANK_DTYPE=q8
-export CDS_MCP_RERANK_EXTERNAL_DATA=false
 cds-mcp --download
 cds-mcp --offline search_docs "CDS associations"
 ```
 
-Disable offline mode for preparation. Keep the prepared caches and model settings
-for the later search. `--model` takes precedence over `CDS_MCP_MODEL`.
-`--offline` and `CDS_MCP_OFFLINE=true` prevent runtime network access during startup
-and search. They prevent embeddings updates, remote metadata requests, and
-query-model, tokenizer, and reranker downloads or repairs. Both download spellings
-reject either offline control before resource initialization. Disable `--offline`
-and unset `CDS_MCP_OFFLINE` (or set it to `false`) for online preparation.
-
-Missing, incomplete, or corrupt locally cached embeddings or model files cause a local
-error without network repair. Errors name the resource and give an online `cds-mcp --download`
-recovery hint. Use the query encoder recorded in the selected `code-chunks.json`
-with `--model`; a cached fallback can name a different encoder from `CDS_MCP_MODEL`.
-For reranker errors, keep reranking enabled and use the model, data type, and external
-weight settings shown in the error. Do not disable reranking to hide a load failure.
-For invalid local model overrides, follow the underlying error's correction first.
-`CDS_MCP_OFFLINE_DIR` selects locally cached embeddings only; the query model still uses
-the AI model cache and must match the encoder in `code-chunks.json`. Offline search
-preserves these embeddings files, including corrupt files, for diagnosis.
-
-CLI failures write diagnostics to stderr and return a nonzero exit code. MCP errors
-use the protocol response; diagnostics do not replace protocol output.
-
-The offline contract starts when `cds-mcp` runs. Package-manager downloads, including
-downloads that `npx` starts before the server runs, are not covered. Install the
-package before you disconnect from the network.
+Use `--model` or `CDS_MCP_MODEL` for a custom model, and keep the same model and
+reranker settings for both commands. `--download-embeddings` is an alias for `--download`.
 
 ## Available Tools
 
