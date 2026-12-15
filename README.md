@@ -166,7 +166,7 @@ opencode mcp add --global cds-mcp \
 
 | Variable | Description |
 | --- | --- |
-| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings and local query-model and enabled reranker files only. No runtime network requests or repairs occur during startup or search. Accepts `true` or `false`; same as `--offline`. |
+| `CDS_MCP_OFFLINE` | Set to `true` to use locally cached embeddings and models already on disk. If a required model is missing, it returns an error instead of downloading it. Accepts `true` or `false`; same as `--offline`. |
 | `CDS_MCP_OFFLINE_DIR` | In offline mode, use the locally cached embeddings in this folder (`code-chunks.json` and `code-chunks.bin`). This does not supply query-model or reranker files. |
 | `CDS_MCP_MODEL` | Non-empty embedding model name. |
 | `CDS_MCP_MANIFEST_TIMEOUT` | Manifest request timeout in positive integer milliseconds. Defaults to `15000`. |
@@ -220,7 +220,8 @@ cds-mcp search_model . Books entity
 If no embeddings are found, the search returns an error.
 Offline search does not generate, download, or repair embeddings.
 Existing bundles can be used directly; running `--download` first is not required.
-The matching query model and any enabled reranker must also be available locally.
+“Local files only” means offline mode uses models already on disk. If a required model
+is missing, it returns an error instead of downloading it.
 
 #### Optional online preparation
 
