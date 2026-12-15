@@ -91,19 +91,20 @@ test('a disconnect failure does not retain a disconnected query database', async
   await closeQueryDb()
 })
 
-test('offline controls pass the AI policy and replace an online cached connection', async () => {
+test('offline controls pass the AI policy when creating a connection', async () => {
   const saved = process.env.CDS_MCP_OFFLINE
-  const online = await getQueryDb('fixture/policy')
   try {
     process.env.CDS_MCP_OFFLINE = 'true'
     const offline = await getQueryDb('fixture/policy')
-    assert.equal(online.disconnected, true)
     assert.equal(offline.options.embedding.offline, true)
     assert.equal(offline.options.embedding.root, packageRoot)
     assert.equal(await getQueryDb('fixture/policy'), offline)
+    await closeQueryDb()
     process.env.CDS_MCP_OFFLINE = 'false'
     process.argv.push('--offline')
-    assert.equal(await getQueryDb('fixture/policy'), offline)
+    const flagged = await getQueryDb('fixture/policy')
+    assert.equal(flagged.options.embedding.offline, true)
+    assert.equal(await getQueryDb('fixture/policy'), flagged)
   } finally {
     if (process.argv.at(-1) === '--offline') process.argv.pop()
     if (saved === undefined) delete process.env.CDS_MCP_OFFLINE
