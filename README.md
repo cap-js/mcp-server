@@ -216,12 +216,9 @@ cds-mcp search_model . Books entity
 
 #### Offline search
 
-`--offline` uses locally cached embeddings, including those in `CDS_MCP_OFFLINE_DIR`.
-If no embeddings are found, the search returns an error.
-Offline search does not generate, download, or repair embeddings.
-Existing bundles can be used directly; running `--download` first is not required.
-“Local files only” means offline mode uses models already on disk. If a required model
-is missing, it returns an error instead of downloading it.
+`--offline` uses locally cached embeddings and models already on disk. Missing or invalid
+files cause an error instead of a download. Use `CDS_MCP_OFFLINE_DIR` to select another
+embeddings folder.
 
 #### Optional online preparation
 
