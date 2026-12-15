@@ -1,6 +1,6 @@
 # BLI 2908: Prepare search models and enforce offline mode
 
-Status: Requirements for implementation.
+Status: Implemented and reviewed. Local verification passed; cross-platform CI is pending.
 
 ## Sources
 
@@ -17,7 +17,7 @@ After successful online preparation, users can search CAP documentation without 
 access. Offline mode must use local documentation, the query embedding model, and the
 optional reranker. Missing or invalid resources must cause a local error with a recovery hint.
 
-## Current gaps
+## Baseline gaps
 
 1. `index.js` calls only `downloadEmbeddings()` for `--download`. It does not wait for
    query-model preparation. Reranker preloading is not part of the command's success condition.
@@ -147,5 +147,35 @@ npm run format:check
 ```
 
 Complete the BLI when all acceptance criteria pass, the workflow is documented, and the
-cross-platform verification results are recorded. This file specifies the required work;
-it does not mark the implementation or verification as complete.
+cross-platform verification results are recorded.
+
+## Implementation and review record
+
+The three problems were implemented in sequence by GPT-6.1 Sol subagents. The main agent
+reviewed each step before starting the next one.
+
+| Problem | Implementation commits | Review result |
+| --- | --- | --- |
+| Complete download preparation | `0b375e5`, `13f3a46`, `b3e9b8b` | Accepted after correction of the preparation error details. |
+| Offline documentation and query models | `b4e7eea`, `5ed593a` | Accepted. Includes plain SQLite for full-text search startup. |
+| Offline reranker | `642392e`, `7b4472f`, `bd763f4`, `f8d0074` | Accepted. Includes local checks for Transformers tokenizer discovery and external weights. |
+
+Final local verification used macOS and Node.js 24.15.0:
+
+- `npm test`: 1,621 tests passed, with zero failures.
+- Focused preparation and offline suites: 152 tests passed, with zero failures.
+- `npm run lint` and `npm run format:check`: passed.
+- Real AI and Hugging Face offline failure tests recorded zero fetch and socket attempts.
+- A fresh process completed offline search with real AI and a cached q8 ONNX reranker.
+- The reviewer also checked a missing ONNX file with external weights present. The error
+  included the recovery hint, and the process recorded zero network attempts.
+
+Verification still required before BLI closure:
+
+- AC13: Run the CI jobs on Linux, macOS, and Windows. The workflow includes Node.js 22 and
+  24 coverage; remote CI has not run for this branch.
+- External-weight success and corruption have disk-backed loader-fixture coverage. They
+  have not been verified with a real external-weight model.
+
+Compatibility note: Offline searches now fail locally for missing or invalid models instead
+of downloading them. Both download aliases reject `CDS_MCP_OFFLINE=true` before initialization.
