@@ -214,7 +214,15 @@ cds-mcp search_docs "how to add columns to a select statement in CAP Node.js" 1
 cds-mcp search_model . Books entity
 ```
 
-#### Prepare documentation and search models
+#### Offline search
+
+`--offline` uses documentation embeddings that are already present in the cache or
+in `CDS_MCP_OFFLINE_DIR`. If no embeddings are found, the search returns an error.
+Offline search does not generate, download, or repair documentation embeddings.
+Existing bundles can be used directly; running `--download` first is not required.
+The matching query model and any enabled reranker must also be available locally.
+
+#### Optional online preparation
 
 Run `cds-mcp --download` with network access to prepare the documentation bundle and
 its query embedding model. The command validates the bundle and runs an embedding

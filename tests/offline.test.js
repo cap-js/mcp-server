@@ -321,6 +321,11 @@ describe('isolated offline query models with real AI', () => {
       assert.match(result.stderr, /Offline mode prevents downloading or repairing documentation/)
       assert.match(result.stderr, /cds-mcp --download --model/)
       assert.match(result.stderr, /Network attempts: 0/)
+      if (state === 'missing') {
+        assert.match(result.stderr, /No local embeddings version found/)
+        await assert.rejects(fs.access(join(root, 'bundles')), { code: 'ENOENT' })
+        await assert.rejects(fs.access(join(root, '.cds', 'models')), { code: 'ENOENT' })
+      }
       if (state === 'corrupt') assert.equal(await fs.readFile(jsonPath, 'utf8'), '{')
     })
   }
