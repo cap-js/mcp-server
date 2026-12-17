@@ -1,5 +1,5 @@
 name: Check versions
-description: Assert package.json, server.json (.version and .packages[0].version), and .claude-plugin/plugin.json all declare the same version
+description: Assert package.json, server.json (.version and .packages[0].version), .claude-plugin/plugin.json, and the server pinned in .mcp.json all declare the same version
 
 # Requires the repo to be checked out first.
 runs:
@@ -27,6 +27,14 @@ runs:
         plugin_version=$(jq -r '.version' .claude-plugin/plugin.json)
         if [ "$plugin_version" != "$expected" ]; then
           echo ".claude-plugin/plugin.json .version ($plugin_version) does not match package.json ($expected)"
+          exit 1
+        fi
+
+        # Marketplace plugins must launch a pinned server version, so .mcp.json
+        # names an exact version that has to move with each release.
+        mcp_spec=$(jq -r '.mcpServers["cds-mcp"].args[] | select(startswith("@cap-js/mcp-server"))' .mcp.json)
+        if [ "$mcp_spec" != "@cap-js/mcp-server@$expected" ]; then
+          echo ".mcp.json server ($mcp_spec) is not pinned to @cap-js/mcp-server@$expected"
           exit 1
         fi
 
