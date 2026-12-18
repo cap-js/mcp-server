@@ -5,13 +5,18 @@ permissions:
   id-token: write
 
 on:
+  # Dispatched by release.yml after the npm publish, or manually.
   workflow_dispatch:
 
 jobs:
   publish-mcp:
     runs-on: ubuntu-latest
-    environment: npm
+    # Own environment for the approval gate; `npm` would let the publisher binary
+    # mint tokens accepted for npm trusted publishing.
+    environment: mcp-registry
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Publish to MCP Registry
         uses: ./.github/actions/publish-mcp-registry

@@ -47,5 +47,16 @@ jobs:
           body: '${{ steps.parse-changelog.outputs.body }}'
       - run: npm publish --access public --provenance
 
-      - name: Publish to MCP Registry
-        uses: ./.github/actions/publish-mcp-registry
+  # The registry publish runs in its own workflow, so OIDC tokens the third-party
+  # publisher binary can mint carry workflow_ref=publish.yml, which npm trusted
+  # publishing (bound to release.yml) rejects.
+  publish-mcp-registry:
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger MCP Registry publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
