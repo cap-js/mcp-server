@@ -47,5 +47,15 @@ jobs:
           body: '${{ steps.parse-changelog.outputs.body }}'
       - run: npm publish --access public --provenance
 
+  # Separate job outside the `npm` environment, so the third-party publisher
+  # binary never sees an OIDC token that npm trusted publishing would accept.
+  publish-mcp-registry:
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Publish to MCP Registry
         uses: ./.github/actions/publish-mcp-registry

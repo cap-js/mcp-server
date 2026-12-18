@@ -3,13 +3,29 @@ description: Downloads the MCP Publisher and publishes server.json to the MCP Re
 
 # The calling job must set `id-token: write` (for github-oidc login) and have the
 # repo checked out first (so server.json is present in the working directory).
+# Don't call it from a job in the `npm` environment: the publisher binary can read
+# the job's OIDC token, which must not be usable for npm trusted publishing.
 runs:
   using: composite
   steps:
     - name: Download MCP Publisher
       shell: bash
+      # Pinned release; checksums are from the release's registry_<version>_checksums.txt.
+      # To upgrade, bump the version and replace both checksums from that file.
+      env:
+        MCP_PUBLISHER_VERSION: v1.8.26
+        SHA256_LINUX_AMD64: 0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6
+        SHA256_LINUX_ARM64: 7cbffa380b17607e9f1e29c5f4622b61cb012b201d51ae03714f20995165a730
       run: |
-        curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+        case "$(uname -s)_$(uname -m)" in
+          Linux_x86_64)  arch=amd64; sha="$SHA256_LINUX_AMD64" ;;
+          Linux_aarch64) arch=arm64; sha="$SHA256_LINUX_ARM64" ;;
+          *) echo "::error::Unsupported runner $(uname -s)_$(uname -m)"; exit 1 ;;
+        esac
+        file="mcp-publisher_linux_${arch}.tar.gz"
+        curl -fsSL -o "$file" "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${file}"
+        echo "${sha}  ${file}" | sha256sum -c -
+        tar xzf "$file" mcp-publisher
     - name: Wait for npm propagation
       shell: bash
       # The MCP Registry rejects a server whose npm version isn't yet visible on
