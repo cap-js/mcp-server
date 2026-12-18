@@ -3,8 +3,8 @@ description: Downloads the MCP Publisher and publishes server.json to the MCP Re
 
 # The calling job must set `id-token: write` (for github-oidc login) and have the
 # repo checked out first (so server.json is present in the working directory).
-# Don't call it from a job in the `npm` environment: the publisher binary can read
-# the job's OIDC token, which must not be usable for npm trusted publishing.
+# Only call it from publish.yml: the publisher binary can mint OIDC tokens, which
+# must not match npm trusted publishing (release.yml, `npm` environment).
 runs:
   using: composite
   steps:
