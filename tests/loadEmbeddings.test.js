@@ -4,7 +4,11 @@ import path from 'node:path'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { loadChunks } from '../lib/embeddings.js'
-import { getActiveEmbeddingsDir, setEmbeddingsDir } from '../lib/calculateEmbeddings.js'
+import {
+  getActiveEmbeddingsDir,
+  setEmbeddingsDir,
+  getActiveModel
+} from '../lib/calculateEmbeddings.js'
 
 const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'loadEmbeddings-'))
 setEmbeddingsDir(tmpDir)
@@ -23,6 +27,7 @@ describe('loadChunks', () => {
   afterEach(() => mock.restoreAll())
 
   async function seedCode(json, bin) {
+    if (typeof json !== 'string') json = { model: getActiveModel(), ...json }
     const dir = getActiveEmbeddingsDir()
     await fsp.writeFile(
       path.join(dir, 'code.json'),
@@ -32,6 +37,27 @@ describe('loadChunks', () => {
   }
 
   describe('errors', () => {
+    test('rejects unexpected, missing, and invalid models without deleting the bundle', async () => {
+      for (const model of [
+        'attacker/model',
+        'nomic-ai/nomic-embed-text-v1.5',
+        undefined,
+        null,
+        '',
+        42,
+        {}
+      ]) {
+        await seedCode({ dim: 1, count: 1, chunks: ['test'], model }, new Float32Array([1]))
+        const dir = getActiveEmbeddingsDir()
+        const json = await fsp.readFile(path.join(dir, 'code.json'), 'utf8')
+        await assert.rejects(loadChunks('code'), { code: 'EMBEDDINGS_MODEL_MISMATCH' })
+        assert.strictEqual(await fsp.readFile(path.join(dir, 'code.json'), 'utf8'), json)
+        assert.deepStrictEqual(
+          await fsp.readFile(path.join(dir, 'code.bin')),
+          Buffer.from(new Float32Array([1]).buffer)
+        )
+      }
+    })
     test('throws ENOENT when embedding files are missing', async () => {
       // empty dir → read rejects ENOENT
       await assert.rejects(loadChunks('nonexistent'), (err) => err.code === 'ENOENT')
@@ -71,7 +97,8 @@ describe('loadChunks', () => {
       ]) {
         await seedCode(json, bin)
         const dir = getActiveEmbeddingsDir()
-        const expectedJSON = typeof json === 'string' ? json : JSON.stringify(json)
+        const expectedJSON =
+          typeof json === 'string' ? json : JSON.stringify({ model: getActiveModel(), ...json })
         await fsp.writeFile(path.join(dir, 'code.etag'), 'caller-owned etag')
 
         await assert.rejects(

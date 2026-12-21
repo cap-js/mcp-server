@@ -10,6 +10,7 @@ import calculateEmbeddings, {
   getActiveEmbeddingsDir,
   setEmbeddingsDir,
   getActiveModel,
+  setActiveModel,
   MODEL_CACHE_ROOT
 } from '../lib/calculateEmbeddings.js'
 import cds from '@sap/cds'
@@ -66,8 +67,11 @@ describe('embeddings', () => {
 
     test('model cache is independent of the caller project', async () => {
       const db = await getQueryDb()
-      assert.strictEqual(db.options.embedding.root, MODEL_CACHE_ROOT)
-      assert.strictEqual(db.options.embedding.directory, undefined)
+      assert.strictEqual(
+        path.join(db.options.embedding.directory, ...getActiveModel().split('/')),
+        MODEL_DIR
+      )
+      assert.strictEqual(db.options.embedding.offline, true)
       const prevRoot = cds.root
       const callerProject = await fsp.mkdtemp(path.join(os.tmpdir(), 'mcp-caller-'))
       cds.root = callerProject
@@ -195,20 +199,26 @@ describe('embeddings', () => {
       assert(Math.abs(norm - 1.0) < 0.001, `Long string embedding should be normalized: ${norm}`)
     })
 
-    test('explicit model returns different dimensions than default', async () => {
+    test('rejects an unexpected query model before inference', async () => {
       const MODEL = 'nomic-ai/nomic-embed-text-v1.5'
       const text = 'test query for model param'
-      const withoutModel = await calculateEmbeddings(text)
-      const withModel = await calculateEmbeddings(text, MODEL)
-      assert.notStrictEqual(
-        withModel.length,
-        withoutModel.length,
-        'explicit model must return different dim than default'
-      )
+      await assert.rejects(calculateEmbeddings(text, MODEL), { code: 'EMBEDDINGS_MODEL_MISMATCH' })
+    })
+
+    test('uses another approved query model only when explicitly selected as active', async () => {
+      const model = 'nomic-ai/nomic-embed-text-v1.5'
+      setActiveModel(model)
+      try {
+        const vector = await calculateEmbeddings('CAP project query', model)
+        assert.strictEqual(vector.length, 768)
+        assert.ok(vector.every(Number.isFinite))
+      } finally {
+        setActiveModel()
+      }
     })
 
     test('reuses cache when called twice with same model', async () => {
-      const MODEL = 'nomic-ai/nomic-embed-text-v1.5'
+      const MODEL = getActiveModel()
       const text = 'cache reuse test'
       await calculateEmbeddings(text, MODEL)
       const dbBefore = await getQueryDb(MODEL)
@@ -255,6 +265,22 @@ describe('embeddings', () => {
       const { outDir } = await createEmbeddings('test', chunks, chunks)
       const meta = JSON.parse(await fsp.readFile(path.join(outDir, 'test.json'), 'utf-8'))
       assert.deepStrictEqual(meta.chunks, chunks, 'output chunks must match input order exactly')
+    })
+
+    test('creates document embeddings for two approved models without changing the active model', async () => {
+      const models = [getActiveModel(), 'sentence-transformers/all-MiniLM-L6-v2']
+      const chunks = ['The cds init command creates a CAP project.']
+      const results = await Promise.all(
+        models.map((model) => createEmbeddings('approved-model', chunks, chunks, { model }))
+      )
+      for (let i = 0; i < models.length; i++) {
+        const meta = JSON.parse(
+          await fsp.readFile(path.join(results[i].outDir, 'approved-model.json'), 'utf8')
+        )
+        assert.strictEqual(meta.model, models[i])
+        assert.strictEqual(meta.dim, 384)
+      }
+      assert.strictEqual(getActiveModel(), models[0])
     })
 
     test('createEmbeddings writes canonicalChunks when provided', async () => {

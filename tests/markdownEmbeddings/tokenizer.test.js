@@ -4,11 +4,19 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import cds from '@sap/cds'
-import { MODEL_CACHE_ROOT } from '../../lib/calculateEmbeddings.js'
 
 let modelDir
 let maxLength = 12
 let documentPrompt = 'doc:'
+mock.module('../../lib/embeddingModel.js', {
+  namedExports: {
+    getVerifiedEmbeddingConfig: async (model) => ({
+      model,
+      directory: '/verified/models',
+      offline: true
+    })
+  }
+})
 const resolveModel = mock.fn(async () => ({
   modelDir,
   model: {
@@ -67,7 +75,8 @@ describe('generation tokenizer', () => {
 
     const [configuration, options] = resolveModel.mock.calls[0].arguments
     assert.equal(configuration.model, model)
-    assert.equal(configuration.root, MODEL_CACHE_ROOT)
+    assert.equal(configuration.directory, '/verified/models')
+    assert.equal(configuration.offline, true)
     assert.equal(options.root, cds.root)
   })
 

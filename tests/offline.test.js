@@ -62,7 +62,7 @@ describe('offline mode', () => {
             ...noFetchEnv,
             CDS_MCP_OFFLINE: args.includes('--offline') ? 'false' : 'true',
             CDS_MCP_OFFLINE_DIR: '.',
-            CDS_MCP_MODEL: 'unavailable/active-model'
+            CDS_MCP_MODEL: getActiveModel()
           },
           cwd: dir
         })
@@ -92,10 +92,30 @@ describe('offline mode', () => {
       assert(result.stderr.includes('CDS_MCP_OFFLINE_DIR must not be empty'), result.stderr)
     })
 
+    test('rejects a hostile external model without downloading or deleting files', async (t) => {
+      const dir = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-offline-model-'))
+      t.after(() => fs.rm(dir, { recursive: true, force: true }))
+      const json = JSON.stringify({ dim: 1, count: 1, chunks: ['test'], model: 'attacker/model' })
+      await fs.writeFile(join(dir, 'code-chunks.json'), json)
+      await fs.writeFile(join(dir, 'code-chunks.bin'), Buffer.from(new Float32Array([1]).buffer))
+      const result = await runCliCommand(['--offline', 'search_docs', 'test'], {
+        env: { ...noFetchEnv, CDS_MCP_OFFLINE_DIR: dir }
+      })
+      assert.equal(result.code, 1, result.stderr)
+      assert(result.stderr.includes('Embedding bundle model must be'), result.stderr)
+      assert(!result.stderr.includes('fetch disabled'), result.stderr)
+      assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
+    })
+
     test('preserves corrupted generated files without downloading', async (t) => {
       const dir = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-offline-corrupt-'))
       t.after(() => fs.rm(dir, { recursive: true, force: true }))
-      const json = JSON.stringify({ dim: 1, count: 1, chunks: ['Generated content.'] })
+      const json = JSON.stringify({
+        dim: 1,
+        count: 1,
+        chunks: ['Generated content.'],
+        model: getActiveModel()
+      })
       const bin = Buffer.from([0])
       await fs.writeFile(join(dir, 'code-chunks.json'), json)
       await fs.writeFile(join(dir, 'code-chunks.bin'), bin)

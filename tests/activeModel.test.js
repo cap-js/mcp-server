@@ -5,7 +5,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 
 function frame(body, bin) {
-  const metaBuf = Buffer.from(JSON.stringify(body))
+  const metaBuf = Buffer.from(JSON.stringify({ model: getActiveModel(), ...body }))
   const binBuf = Buffer.isBuffer(bin) ? bin : Buffer.from(bin)
   const hdr = Buffer.alloc(4)
   hdr.writeUInt32BE(metaBuf.length, 0)
@@ -13,7 +13,14 @@ function frame(body, bin) {
 }
 
 const seedFile = (p, d) =>
-  fsp.mkdir(path.dirname(p), { recursive: true }).then(() => fsp.writeFile(p, d))
+  fsp
+    .mkdir(path.dirname(p), { recursive: true })
+    .then(() =>
+      fsp.writeFile(
+        p,
+        d === '{}' ? JSON.stringify({ model: getActiveModel(), dim: 1, chunks: [] }) : d
+      )
+    )
 
 process.env.CDS_MCP_OFFLINE = 'true'
 
@@ -32,7 +39,7 @@ const getManifestEtagPath = () =>
   path.join(getActiveEmbeddingsDir(), 'etags', cds.version, 'manifest.etag')
 
 // Etag path for the module-default model (captured after setEmbeddingsDir).
-const defaultEtagPath = path.join(getActiveEmbeddingsDir(), 'etags', cds.version, 'manifest.etag')
+const otherEtagPath = path.join(tmpDir, toDirName('foo/bar'), 'etags', cds.version, 'manifest.etag')
 
 after(async () => {
   mock.restoreAll()
@@ -47,7 +54,7 @@ describe('active model wiring into download', () => {
   // Fresh tmp dir per test → clean slate, no real etag/bundle in play.
   beforeEach(async () => {
     mock.restoreAll()
-    setActiveModel('foo/bar')
+    setActiveModel(DEFAULT_MODEL)
     setEmbeddingsDir(tmpDir)
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
     await fsp.mkdir(tmpDir, { recursive: true })
@@ -72,7 +79,7 @@ describe('active model wiring into download', () => {
     test('bundle URL model= param reflects active model', async () => {
       await downloadEmbeddings()
       const url = new URL(String(fetchMock.mock.calls[0].arguments[0]))
-      assert.strictEqual(url.searchParams.get('model'), 'foo--bar')
+      assert.strictEqual(url.searchParams.get('model'), toDirName(DEFAULT_MODEL))
     })
 
     test('no throw when server model matches requested', async () => {
@@ -80,14 +87,13 @@ describe('active model wiring into download', () => {
     })
 
     test('switching active model reads different etag path → no If-None-Match sent', async () => {
-      // Seed etag under DEFAULT model's dir; active model is foo/bar → different etag
-      // scope, so the download must not carry the default's If-None-Match.
+      // Another model's etag must not enter the active model's request.
       await seedFile(
-        defaultEtagPath,
+        otherEtagPath,
         JSON.stringify({
           etag: 'W/"seed"',
           commitId: testVer,
-          model: DEFAULT_MODEL
+          model: 'foo/bar'
         })
       )
 
@@ -102,7 +108,7 @@ describe('active model wiring into download', () => {
     test('written etag records active model when server omits x-embeddings-model header', async () => {
       await downloadEmbeddings()
       const saved = JSON.parse(await fsp.readFile(getManifestEtagPath(), 'utf-8'))
-      assert.strictEqual(saved.model, 'foo/bar', 'must persist active model as fallback')
+      assert.strictEqual(saved.model, DEFAULT_MODEL, 'must persist active model as fallback')
     })
   })
 
@@ -126,7 +132,7 @@ describe('active model wiring into download', () => {
           headers: {
             etag: 'W/"x"',
             'x-embeddings-version': testVer,
-            'x-embeddings-model': DEFAULT_MODEL
+            'x-embeddings-model': 'foo/bar'
           }
         })
       })
@@ -134,7 +140,7 @@ describe('active model wiring into download', () => {
       await assert.rejects(
         downloadEmbeddings(),
         (err) =>
-          /Requested model "foo\/bar" not found/.test(err.message) &&
+          /Requested model .* not found/.test(err.message) &&
           /sentence-transformers\/all-MiniLM-L6-v2/.test(err.message) &&
           /Xenova\/all-MiniLM-L6-v2/.test(err.message)
       )
@@ -150,7 +156,7 @@ describe('active model wiring into download', () => {
           headers: {
             etag: 'W/"x"',
             'x-embeddings-version': testVer,
-            'x-embeddings-model': DEFAULT_MODEL
+            'x-embeddings-model': 'foo/bar'
           }
         })
       })
@@ -158,8 +164,7 @@ describe('active model wiring into download', () => {
       await assert.rejects(
         downloadEmbeddings(),
         (err) =>
-          /Requested model "foo\/bar" not found/.test(err.message) &&
-          !/Available models/.test(err.message)
+          /Requested model .* not found/.test(err.message) && !/Available models/.test(err.message)
       )
     })
 
@@ -176,7 +181,7 @@ describe('active model wiring into download', () => {
           headers: {
             etag: 'W/"x"',
             'x-embeddings-version': testVer,
-            'x-embeddings-model': DEFAULT_MODEL
+            'x-embeddings-model': 'foo/bar'
           }
         })
       })
@@ -196,13 +201,13 @@ describe('active model wiring into download', () => {
   // Mock: 304 Not Modified.
   describe('bundle 304 not modified', () => {
     test('etag under active model dir → 304 path returns cached dir', async () => {
-      const activeEtagPath = getManifestEtagPath() // points at foo--bar/<cds>/manifest.etag
+      const activeEtagPath = getManifestEtagPath()
       await seedFile(
         activeEtagPath,
         JSON.stringify({
           etag: 'W/"seed"',
           commitId: testVer,
-          model: 'foo/bar'
+          model: DEFAULT_MODEL
         })
       )
 
@@ -223,4 +228,11 @@ describe('active model wiring into download', () => {
       assert.strictEqual(r.commitId, testVer)
     })
   })
+})
+
+test('unapproved active model fails before any network request', async () => {
+  setActiveModel('foo/bar')
+  const fetchMock = mock.method(globalThis, 'fetch', () => assert.fail('Must not fetch'))
+  await assert.rejects(downloadEmbeddings(), { code: 'EMBEDDING_MODEL_UNAPPROVED' })
+  assert.strictEqual(fetchMock.mock.callCount(), 0)
 })
