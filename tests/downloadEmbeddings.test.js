@@ -161,10 +161,12 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
     test('when detection misses, etag lands under "latest" pseudo-version, never "unknown"', async () => {
       const newestEtag = path.join(modelEtagsRoot, 'latest', 'manifest.etag')
       const unknownEtag = path.join(modelEtagsRoot, 'unknown', 'manifest.etag')
-      const savedVersion = cds.version
+      // Detection reads the project's installed @sap/cds; a directory without one is a miss.
+      const originalCwd = process.cwd()
+      const projectWithoutCds = await fsp.mkdtemp(path.join(os.tmpdir(), 'no-cds-project-'))
 
       try {
-        cds.version = undefined
+        process.chdir(projectWithoutCds)
         await downloadEmbeddings()
 
         assert.strictEqual(
@@ -195,7 +197,8 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
           'stored commitId must be the x-embeddings-version returned by the server'
         )
       } finally {
-        cds.version = savedVersion
+        process.chdir(originalCwd)
+        await fsp.rm(projectWithoutCds, { recursive: true, force: true })
       }
     })
 

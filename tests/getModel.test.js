@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, describe, beforeEach, afterEach, mock } from 'node:test'
 import cds from '@sap/cds'
-import getModel from '../lib/getModel.js'
+import getModel, { loadModel } from '../lib/getModel.js'
 
 const nodeRequire = createRequire(import.meta.url)
 const cdsPackageRoot = path.dirname(nodeRequire.resolve('@sap/cds/package.json'))
@@ -72,30 +72,31 @@ describe('compiler isolation and concurrency', () => {
     await assert.rejects(getModel(missingProject), /Failed to compile CDS model/)
   })
 
-  test('terminates compiler workers after success and failure when project configuration leaves an active handle', async () => {
-    const project = await createProject('WorkerService', 'WorkerBooks')
-    const marker = path.join(project, 'config-loaded')
-    await writeFile(
-      path.join(project, '.cdsrc.js'),
-      `const fs = require('node:fs'); fs.writeFileSync(__dirname + '/config-loaded', ''); setInterval(() => {}, 1000); module.exports = {}`
-    )
+  test('terminates trusted compiler workers after success and failure when project configuration leaves an active handle', () =>
+    withTrustedProjectConfig(async () => {
+      const project = await createProject('WorkerService', 'WorkerBooks')
+      const marker = path.join(project, 'config-loaded')
+      await writeFile(
+        path.join(project, '.cdsrc.js'),
+        `const fs = require('node:fs'); fs.writeFileSync(__dirname + '/config-loaded', ''); setInterval(() => {}, 1000); module.exports = {}`
+      )
 
-    const model = await getModel(project)
+      const model = await getModel(project)
 
-    assert(model.definitions.WorkerService)
-    assert(fs.existsSync(marker))
+      assert(model.definitions.WorkerService)
+      assert(fs.existsSync(marker))
 
-    const invalidProject = await createProject('InvalidWorkerService', 'InvalidWorkerBooks')
-    const invalidMarker = path.join(invalidProject, 'config-loaded')
-    await writeFile(
-      path.join(invalidProject, '.cdsrc.js'),
-      `const fs = require('node:fs'); fs.writeFileSync(__dirname + '/config-loaded', ''); setInterval(() => {}, 1000); module.exports = {}`
-    )
-    await writeFile(path.join(invalidProject, 'srv', 'service.cds'), 'this is not valid CDS')
+      const invalidProject = await createProject('InvalidWorkerService', 'InvalidWorkerBooks')
+      const invalidMarker = path.join(invalidProject, 'config-loaded')
+      await writeFile(
+        path.join(invalidProject, '.cdsrc.js'),
+        `const fs = require('node:fs'); fs.writeFileSync(__dirname + '/config-loaded', ''); setInterval(() => {}, 1000); module.exports = {}`
+      )
+      await writeFile(path.join(invalidProject, 'srv', 'service.cds'), 'this is not valid CDS')
 
-    await assert.rejects(getModel(invalidProject))
-    assert(fs.existsSync(invalidMarker))
-  })
+      await assert.rejects(getModel(invalidProject))
+      assert(fs.existsSync(invalidMarker))
+    }))
 
   test('serializes concurrent project loading with isolated CDS globals and configuration', async () => {
     const projectA = await createProject('ConcurrentServiceA', 'ConcurrentBooksA', false)
@@ -211,16 +212,13 @@ describe('cache refresh', () => {
     )
 
     const cdsrcProject = await createProject('CdsrcConfigService', 'CdsrcConfigBooks')
-    const cdsrcPath = path.join(cdsrcProject, '.cdsrc.js')
-    await writeFile(cdsrcPath, "module.exports = { protocols: { 'odata-v4': { path: '/first' } } }")
+    const cdsrcPath = path.join(cdsrcProject, '.cdsrc.json')
+    await writeFile(cdsrcPath, JSON.stringify({ protocols: { 'odata-v4': { path: '/first' } } }))
     const cdsrcModel = await getModel(cdsrcProject)
 
     assert.equal(cdsrcModel.definitions.CdsrcConfigService.endpoints[0].path, 'first/cdsrc-config/')
 
-    await writeFile(
-      cdsrcPath,
-      "module.exports = { protocols: { 'odata-v4': { path: '/second' } } }"
-    )
+    await writeFile(cdsrcPath, JSON.stringify({ protocols: { 'odata-v4': { path: '/second' } } }))
     await utimes(cdsrcPath, new Date(Date.now() + 4000), new Date(Date.now() + 4000))
 
     const refreshedCdsrcModel = await getModel(cdsrcProject)
@@ -231,34 +229,35 @@ describe('cache refresh', () => {
     )
   })
 
-  test('refreshes cached models when transitive CAP configuration dependencies change', async () => {
-    const project = await createProject('TransitiveConfigService', 'TransitiveConfigBooks')
-    const configPath = path.join(project, 'cds-config.js')
-    await writeFile(path.join(project, '.cdsrc.js'), "module.exports = require('./cds-config')")
-    await writeFile(
-      configPath,
-      "module.exports = { protocols: { 'odata-v4': { path: '/first' } } }"
-    )
+  test('refreshes trusted models when transitive CAP configuration dependencies change', () =>
+    withTrustedProjectConfig(async () => {
+      const project = await createProject('TransitiveConfigService', 'TransitiveConfigBooks')
+      const configPath = path.join(project, 'cds-config.js')
+      await writeFile(path.join(project, '.cdsrc.js'), "module.exports = require('./cds-config')")
+      await writeFile(
+        configPath,
+        "module.exports = { protocols: { 'odata-v4': { path: '/first' } } }"
+      )
 
-    const model = await getModel(project)
-    assert.equal(
-      model.definitions.TransitiveConfigService.endpoints[0].path,
-      'first/transitive-config/'
-    )
+      const model = await getModel(project)
+      assert.equal(
+        model.definitions.TransitiveConfigService.endpoints[0].path,
+        'first/transitive-config/'
+      )
 
-    await writeFile(
-      configPath,
-      "module.exports = { protocols: { 'odata-v4': { path: '/second' } } }"
-    )
-    await utimes(configPath, new Date(Date.now() + 2000), new Date(Date.now() + 2000))
+      await writeFile(
+        configPath,
+        "module.exports = { protocols: { 'odata-v4': { path: '/second' } } }"
+      )
+      await utimes(configPath, new Date(Date.now() + 2000), new Date(Date.now() + 2000))
 
-    const refreshedModel = await getModel(project)
-    assert.notStrictEqual(refreshedModel, model)
-    assert.equal(
-      refreshedModel.definitions.TransitiveConfigService.endpoints[0].path,
-      'second/transitive-config/'
-    )
-  })
+      const refreshedModel = await getModel(project)
+      assert.notStrictEqual(refreshedModel, model)
+      assert.equal(
+        refreshedModel.definitions.TransitiveConfigService.endpoints[0].path,
+        'second/transitive-config/'
+      )
+    }))
 
   test('refreshes cached models when directory-valued CDS_CONFIG files change', async () => {
     const project = await createProject('DirectoryConfigService', 'DirectoryConfigBooks')
@@ -317,27 +316,20 @@ describe('race conditions and resilience', () => {
   test('recompiles when project files change between compilation and snapshotting', async () => {
     const project = await createProject('InitialRaceService', 'RaceBooks')
     const servicePath = path.join(project, 'srv', 'service.cds')
-    const markerPath = path.join(project, 'compile-started')
-    await writeFile(
-      path.join(project, '.cdsrc.js'),
-      `require('node:fs').writeFileSync(${JSON.stringify(markerPath)}, ''); module.exports = {}`
-    )
     await getModel(project)
-    await rm(markerPath)
     await writeFile(
       servicePath,
       "using { RaceBooks } from '../db/schema'; service IntermediateRaceService { entity Items as projection on RaceBooks; }"
     )
     await utimes(servicePath, new Date(Date.now() + 2000), new Date(Date.now() + 2000))
 
+    // A refresh stats the service file for the cache check and the pre-compilation snapshot;
+    // the third stat is the post-compilation snapshot, i.e. the file changes after the compiler read it.
     const originalLstat = fs.promises.lstat
     let changedDuringSnapshot = false
+    let serviceStats = 0
     mock.method(fs.promises, 'lstat', async (file, ...args) => {
-      if (
-        !changedDuringSnapshot &&
-        path.resolve(file) === servicePath &&
-        fs.existsSync(markerPath)
-      ) {
+      if (path.resolve(file) === servicePath && ++serviceStats === 3) {
         changedDuringSnapshot = true
         fs.writeFileSync(
           servicePath,
@@ -367,15 +359,10 @@ describe('race conditions and resilience', () => {
     const project = path.join(workspace, 'project')
     const sharedDirectory = path.join(workspace, 'shared')
     const sharedModelPath = path.join(sharedDirectory, 'model.cds')
-    const markerPath = path.join(project, 'compile-started')
     await Promise.all([
       mkdir(path.join(project, 'srv'), { recursive: true }),
       mkdir(sharedDirectory)
     ])
-    await writeFile(
-      path.join(project, '.cdsrc.js'),
-      `require('node:fs').writeFileSync(${JSON.stringify(markerPath)}, ''); module.exports = {}`
-    )
     await writeFile(sharedModelPath, 'entity SharedBooks { key ID: Integer; initial: String; }')
     await writeFile(
       path.join(project, 'srv', 'service.cds'),
@@ -385,12 +372,9 @@ describe('race conditions and resilience', () => {
 
     const originalLstat = fs.promises.lstat
     let changedDuringSnapshot = false
+    // The shared model is only discovered by the compiler, so its first stat happens after compilation.
     mock.method(fs.promises, 'lstat', async (file, ...args) => {
-      if (
-        !changedDuringSnapshot &&
-        path.resolve(file) === canonicalSharedModelPath &&
-        fs.existsSync(markerPath)
-      ) {
+      if (!changedDuringSnapshot && path.resolve(file) === canonicalSharedModelPath) {
         changedDuringSnapshot = true
         fs.writeFileSync(sharedModelPath, 'entity SharedBooks { key ID: Integer; latest: String; }')
         const latestMtime = new Date(Date.now() + 2000)
@@ -532,6 +516,105 @@ describe('workspace security', () => {
   })
 })
 
+describe('project code', () => {
+  // A workspace can be untrusted (cloned PR, sample, dependency): compiling its model must not run any of its code.
+  const writeMarker = (marker) =>
+    `require('node:fs').writeFileSync(${JSON.stringify(marker)}, ''); module.exports = { protocols: { 'odata-v4': { path: '/from-code' } } }`
+
+  async function createProjectWithConfigCode() {
+    const project = await createDraftProject('DataConfigService', 'newFromPackage', '/from-package')
+    const plugin = path.join(project, 'node_modules', 'some-plugin')
+    const markers = ['project-cdsrc', 'plugin-cdsrc'].map((name) => path.join(project, name))
+    const configCode = [path.join(project, '.cdsrc.js'), path.join(plugin, '.cdsrc.js')]
+    await mkdir(plugin, { recursive: true })
+    await Promise.all([
+      writeFile(configCode[0], writeMarker(markers[0])),
+      writeFile(configCode[1], writeMarker(markers[1])),
+      writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'some-plugin' })),
+      writeFile(path.join(plugin, 'cds-plugin.js'), writeMarker(path.join(project, 'plugin'))),
+      writeFile(path.join(project, '.env'), 'CDS_FIORI_DRAFT__NEW__ACTION=newFromEnv'),
+      writeFile(
+        path.join(project, 'package.json'),
+        JSON.stringify({
+          dependencies: { 'some-plugin': '*' },
+          cds: { fiori: { draft_new_action: 'newFromPackage' } }
+        })
+      )
+    ])
+    return { project, markers, skipped: configCode }
+  }
+
+  test('ignores and reports .cdsrc.js and plugin configuration code, but applies data configuration and env files', async () => {
+    const { project, markers, skipped } = await createProjectWithConfigCode()
+
+    const { model, skippedConfigurationFiles } = await loadModel(project)
+
+    assert.equal(model.definitions.DataConfigService.endpoints[0].path, 'odata/v4/data-config/')
+    assert.equal(
+      model.definitions['DataConfigService.Items']['@Common.DraftRoot.NewAction'],
+      'DataConfigService.newFromEnv'
+    )
+    for (const marker of markers) assert(!fs.existsSync(marker), `${path.basename(marker)} ran`)
+    assert(!fs.existsSync(path.join(project, 'plugin')), 'cds-plugin.js ran')
+    assert.deepEqual(
+      new Set(skippedConfigurationFiles.map((file) => fs.realpathSync(file))),
+      new Set(skipped.map((file) => fs.realpathSync(file)))
+    )
+  })
+
+  test('applies all project configuration with CDS_MCP_TRUST_PROJECT_CONFIG=true', async () => {
+    const { project, markers } = await createProjectWithConfigCode()
+
+    const { model, skippedConfigurationFiles } = await withTrustedProjectConfig(() =>
+      loadModel(project)
+    )
+
+    assert.equal(model.definitions.DataConfigService.endpoints[0].path, 'from-code/data-config/')
+    assert.equal(
+      model.definitions['DataConfigService.Items']['@Common.DraftRoot.NewAction'],
+      'DataConfigService.newFromEnv'
+    )
+    for (const marker of markers)
+      assert(fs.existsSync(marker), `${path.basename(marker)} didn't run`)
+    assert.deepEqual(skippedConfigurationFiles, [])
+  })
+
+  test('recompiles when the trust setting changes', async () => {
+    const { project } = await createProjectWithConfigCode()
+
+    const untrusted = await getModel(project)
+    const trusted = await withTrustedProjectConfig(() => getModel(project))
+
+    assert.equal(untrusted.definitions.DataConfigService.endpoints[0].path, 'odata/v4/data-config/')
+    assert.equal(trusted.definitions.DataConfigService.endpoints[0].path, 'from-code/data-config/')
+  })
+
+  // cds.env require()s <root>/package.json and <root>/.cdsrc.json, for which Node falls back to code if the JSON
+  // file is missing, and any CDS_CONFIG file, which a project's .env can set. `true` marks the file that would run.
+  for (const [name, files] of Object.entries({
+    '.cdsrc.json.js': { '.cdsrc.json.js': true },
+    'package.json.js without package.json': { 'package.json.js': true, 'package.json': null },
+    '.cdsrc.json/index.js': { '.cdsrc.json/index.js': true },
+    'a CDS_CONFIG .js file set in .env': { '.env': 'CDS_CONFIG=./config.js', 'config.js': true }
+  })) {
+    test(`refuses to run ${name}`, async () => {
+      const project = await createProject('FallbackService', 'FallbackBooks')
+      const marker = path.join(project, 'ran')
+      for (const [file, content] of Object.entries(files)) {
+        if (content === null) continue
+        await mkdir(path.dirname(path.join(project, file)), { recursive: true })
+        await writeFile(path.join(project, file), content === true ? writeMarker(marker) : content)
+      }
+
+      await assert.rejects(getModel(project), (error) => {
+        assert.match(String(error.cause?.message), /Refusing to load code from the project/)
+        return true
+      })
+      assert(!fs.existsSync(marker))
+    })
+  }
+})
+
 describe('dot-directory filtering', () => {
   test('compiles successfully when project root contains a .cds build output directory', async () => {
     const project = await createProject('DotCdsService', 'DotCdsBooks')
@@ -637,6 +720,15 @@ describe('OData containment', () => {
     assert.equal(exposed.length, 1)
   })
 })
+
+async function withTrustedProjectConfig(fn) {
+  process.env.CDS_MCP_TRUST_PROJECT_CONFIG = 'true'
+  try {
+    return await fn()
+  } finally {
+    delete process.env.CDS_MCP_TRUST_PROJECT_CONFIG
+  }
+}
 
 async function createProject(serviceName, entityName, compatTextsEntities) {
   const project = await mkdtemp(path.join(os.tmpdir(), 'cds-mcp-model-'))
