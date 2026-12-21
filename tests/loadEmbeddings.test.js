@@ -37,7 +37,7 @@ describe('loadChunks', () => {
   }
 
   describe('errors', () => {
-    test('rejects unexpected, missing, and invalid models without deleting the bundle', async () => {
+    test('should reject unexpected, missing, and invalid models without deleting the bundle', async () => {
       for (const model of [
         'attacker/model',
         'nomic-ai/nomic-embed-text-v1.5',

@@ -199,13 +199,13 @@ describe('embeddings', () => {
       assert(Math.abs(norm - 1.0) < 0.001, `Long string embedding should be normalized: ${norm}`)
     })
 
-    test('rejects an unexpected query model before inference', async () => {
+    test('should reject an unexpected query model before inference', async () => {
       const MODEL = 'nomic-ai/nomic-embed-text-v1.5'
       const text = 'test query for model param'
       await assert.rejects(calculateEmbeddings(text, MODEL), { code: 'EMBEDDINGS_MODEL_MISMATCH' })
     })
 
-    test('uses another approved query model only when explicitly selected as active', async () => {
+    test('should use another approved query model only when explicitly selected as active', async () => {
       const model = 'nomic-ai/nomic-embed-text-v1.5'
       setActiveModel(model)
       try {
@@ -267,12 +267,14 @@ describe('embeddings', () => {
       assert.deepStrictEqual(meta.chunks, chunks, 'output chunks must match input order exactly')
     })
 
-    test('creates document embeddings for two approved models without changing the active model', async () => {
+    test('should create document embeddings for two approved models without changing the active model', async () => {
       const models = [getActiveModel(), 'sentence-transformers/all-MiniLM-L6-v2']
       const chunks = ['The cds init command creates a CAP project.']
-      const results = await Promise.all(
-        models.map((model) => createEmbeddings('approved-model', chunks, chunks, { model }))
-      )
+      const results = []
+      for (const model of models) {
+        results.push(await createEmbeddings('approved-model', chunks, chunks, { model }))
+      }
+      assert.strictEqual(results.length, models.length)
       for (let i = 0; i < models.length; i++) {
         const meta = JSON.parse(
           await fsp.readFile(path.join(results[i].outDir, 'approved-model.json'), 'utf8')

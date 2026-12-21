@@ -92,7 +92,7 @@ describe('offline mode', () => {
       assert(result.stderr.includes('CDS_MCP_OFFLINE_DIR must not be empty'), result.stderr)
     })
 
-    test('rejects a hostile external model without downloading or deleting files', async (t) => {
+    test('should reject a hostile external model without downloading or deleting files', async (t) => {
       const dir = await fs.mkdtemp(join(tmpdir(), 'cds-mcp-offline-model-'))
       t.after(() => fs.rm(dir, { recursive: true, force: true }))
       const json = JSON.stringify({ dim: 1, count: 1, chunks: ['test'], model: 'attacker/model' })
@@ -101,9 +101,9 @@ describe('offline mode', () => {
       const result = await runCliCommand(['--offline', 'search_docs', 'test'], {
         env: { ...noFetchEnv, CDS_MCP_OFFLINE_DIR: dir }
       })
-      assert.equal(result.code, 1, result.stderr)
       assert(result.stderr.includes('Embedding bundle model must be'), result.stderr)
       assert(!result.stderr.includes('fetch disabled'), result.stderr)
+      assert.equal(result.code, 1, result.stderr)
       assert.equal(await fs.readFile(join(dir, 'code-chunks.json'), 'utf8'), json)
     })
 

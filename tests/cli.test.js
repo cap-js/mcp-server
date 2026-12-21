@@ -270,7 +270,7 @@ describe('CLI usage', () => {
     )
   })
 
-  test('--model flag rejects a model without packaged integrity pins before fetching', async () => {
+  test('should reject an unpinned --model selection before fetching', async () => {
     const altModel = 'test-org/test-model'
     const result = await runCliCommand(['--model', altModel, '--download'], {
       env: {
@@ -279,13 +279,13 @@ describe('CLI usage', () => {
           '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
       }
     })
-    assert.equal(result.code, 1, result.stderr)
     assert.match(result.stderr, /has no packaged integrity pins/)
     assert.doesNotMatch(result.stderr, /unexpected fetch/)
+    assert.equal(result.code, 1, result.stderr)
   })
 
   for (const selector of ['--model', 'CDS_MCP_MODEL']) {
-    test(`${selector} selects an approved alternate model for offline search`, async (t) => {
+    test(`should select an approved alternate model for offline search through ${selector}`, async (t) => {
       const model = 'Xenova/all-MiniLM-L6-v2'
       const output = await fs.mkdtemp(join(os.tmpdir(), 'mcp-cli-approved-model-'))
       t.after(() => fs.rm(output, { recursive: true, force: true }))
@@ -310,13 +310,13 @@ describe('CLI usage', () => {
             '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
         }
       })
-      assert.equal(result.code, 0, result.stderr)
       assert.match(result.stdout, /cds init command/)
       assert.doesNotMatch(result.stderr, /unexpected fetch/)
+      assert.equal(result.code, 0, result.stderr)
     })
   }
 
-  test('CDS_MCP_MODEL env rejects a model without packaged integrity pins before fetching', async () => {
+  test('should reject an unpinned CDS_MCP_MODEL selection before fetching', async () => {
     const altModel = 'env-org/env-model'
     const result = await runCliCommand(['--download'], {
       env: {
@@ -326,8 +326,8 @@ describe('CLI usage', () => {
           '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
       }
     })
-    assert.equal(result.code, 1, result.stderr)
     assert.match(result.stderr, /has no packaged integrity pins/)
     assert.doesNotMatch(result.stderr, /unexpected fetch/)
+    assert.equal(result.code, 1, result.stderr)
   })
 })
