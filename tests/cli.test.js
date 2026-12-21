@@ -6,7 +6,6 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import fs from 'fs/promises'
 import os from 'os'
-import { DEFAULT_DIR } from '../lib/calculateEmbeddings.js'
 import { seedCliTestBundle, runCliCommand } from './helpers/test-bundle.js'
 const TEST_COMMIT_ID = '__test_bundle__'
 
@@ -19,7 +18,12 @@ before(async () => {
   ctx = await seedCliTestBundle()
 })
 
-after(() => ctx.cleanup())
+after(async () => {
+  await ctx.cleanup()
+  // Release the fixture's inference runtime before native process teardown.
+  const { getQueryDb } = await import('../lib/calculateEmbeddings.js')
+  await (await getQueryDb()).disconnect()
+})
 
 describe('CLI usage', () => {
   test('search_model returns matching definitions for a project path', async () => {
@@ -266,72 +270,64 @@ describe('CLI usage', () => {
     )
   })
 
-  test('--model flag routes bundle download under model-scoped dir', async () => {
+  test('should reject an unpinned --model selection before fetching', async () => {
     const altModel = 'test-org/test-model'
-    const altFolder = 'test-org--test-model'
-    const altDir = join(DEFAULT_DIR, altFolder)
-    await fs.rm(altDir, { recursive: true, force: true }).catch(() => {})
-
-    try {
-      const result = await runCliCommand(['--model', altModel, '--download'], {
-        env: {
-          ...process.env,
-          CDS_MCP_TEST_BUNDLE_PATH: ctx.bundlePath,
-          CDS_MCP_TEST_BUNDLE_VERSION: TEST_COMMIT_ID,
-          NODE_OPTIONS: `--import "${ctx.mockScriptUrl}"`
-        }
-      })
-
-      assert.equal(result.code, 0, 'Command should exit with code 0')
-      const output = JSON.parse(result.stdout)
-      assert.strictEqual(output.commitId, TEST_COMMIT_ID)
-
-      // Bundle written under the alt model dir
-      const bundleJson = join(altDir, TEST_COMMIT_ID, 'code-chunks.json')
-      const exists = await fs
-        .access(bundleJson)
-        .then(() => true)
-        .catch(() => false)
-      assert.ok(exists, `bundle must land under ${altDir}`)
-
-      // Etag written under alt model's own etags subdir
-      const etagFile = join(altDir, 'etags')
-      const etagExists = await fs
-        .access(etagFile)
-        .then(() => true)
-        .catch(() => false)
-      assert.ok(etagExists, `etag dir must land under ${etagFile}`)
-    } finally {
-      await fs.rm(altDir, { recursive: true, force: true }).catch(() => {})
-    }
+    const result = await runCliCommand(['--model', altModel, '--download'], {
+      env: {
+        ...process.env,
+        NODE_OPTIONS:
+          '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
+      }
+    })
+    assert.match(result.stderr, /has no packaged integrity pins/)
+    assert.doesNotMatch(result.stderr, /unexpected fetch/)
+    assert.equal(result.code, 1, result.stderr)
   })
 
-  test('CDS_MCP_MODEL env routes bundle download under model-scoped dir', async () => {
-    const altModel = 'env-org/env-model'
-    const altFolder = 'env-org--env-model'
-    const altDir = join(DEFAULT_DIR, altFolder)
-    await fs.rm(altDir, { recursive: true, force: true }).catch(() => {})
-
-    try {
-      const result = await runCliCommand(['--download'], {
+  for (const selector of ['--model', 'CDS_MCP_MODEL']) {
+    test(`should select an approved alternate model for offline search through ${selector}`, async (t) => {
+      const model = 'Xenova/all-MiniLM-L6-v2'
+      const output = await fs.mkdtemp(join(os.tmpdir(), 'mcp-cli-approved-model-'))
+      t.after(() => fs.rm(output, { recursive: true, force: true }))
+      const { createEmbeddings } = await import('../lib/calculateEmbeddings.js')
+      const chunks = ['The cds init command creates a CAP project.']
+      const { outDir } = await createEmbeddings('code-chunks', chunks, chunks, {
+        model,
+        dir: output
+      })
+      const args = [
+        '--offline',
+        ...(selector === '--model' ? ['--model', model] : []),
+        'search_docs',
+        'CAP project'
+      ]
+      const result = await runCliCommand(args, {
         env: {
           ...process.env,
-          CDS_MCP_MODEL: altModel,
-          CDS_MCP_TEST_BUNDLE_PATH: ctx.bundlePath,
-          CDS_MCP_TEST_BUNDLE_VERSION: TEST_COMMIT_ID,
-          NODE_OPTIONS: `--import "${ctx.mockScriptUrl}"`
+          CDS_MCP_MODEL: selector === 'CDS_MCP_MODEL' ? model : 'BAAI/bge-small-en-v1.5',
+          CDS_MCP_OFFLINE_DIR: outDir,
+          NODE_OPTIONS:
+            '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
         }
       })
+      assert.match(result.stdout, /cds init command/)
+      assert.doesNotMatch(result.stderr, /unexpected fetch/)
+      assert.equal(result.code, 0, result.stderr)
+    })
+  }
 
-      assert.equal(result.code, 0, 'Command should exit with code 0')
-      const bundleJson = join(altDir, TEST_COMMIT_ID, 'code-chunks.json')
-      const exists = await fs
-        .access(bundleJson)
-        .then(() => true)
-        .catch(() => false)
-      assert.ok(exists, `bundle must land under ${altDir}`)
-    } finally {
-      await fs.rm(altDir, { recursive: true, force: true }).catch(() => {})
-    }
+  test('should reject an unpinned CDS_MCP_MODEL selection before fetching', async () => {
+    const altModel = 'env-org/env-model'
+    const result = await runCliCommand(['--download'], {
+      env: {
+        ...process.env,
+        CDS_MCP_MODEL: altModel,
+        NODE_OPTIONS:
+          '--import "data:text/javascript,globalThis.fetch = () => { throw new Error(\'unexpected fetch\') }"'
+      }
+    })
+    assert.match(result.stderr, /has no packaged integrity pins/)
+    assert.doesNotMatch(result.stderr, /unexpected fetch/)
+    assert.equal(result.code, 1, result.stderr)
   })
 })

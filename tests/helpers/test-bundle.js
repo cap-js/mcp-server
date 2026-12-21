@@ -122,12 +122,14 @@ export async function buildTestBundle({
   chunks = TEST_CHUNKS,
   metadata = chunks === TEST_CHUNKS ? _DEFAULT_METADATA : undefined
 } = {}) {
-  const { default: calculateEmbeddings } = await import('../../lib/calculateEmbeddings.js')
-  const vecs = await Promise.all(chunks.map((chunk) => calculateEmbeddings(chunk)))
+  const { default: calculateEmbeddings, getActiveModel } =
+    await import('../../lib/calculateEmbeddings.js')
+  const vecs = []
+  for (const chunk of chunks) vecs.push(await calculateEmbeddings(chunk))
   const dim = vecs[0].length
   const flat = new Float32Array(chunks.length * dim)
   for (let i = 0; i < vecs.length; i++) flat.set(vecs[i], i * dim)
-  const meta = { dim, count: chunks.length, chunks }
+  const meta = { dim, count: chunks.length, chunks, model: getActiveModel() }
   if (metadata) meta.metadata = metadata
   const metaBuf = Buffer.from(JSON.stringify(meta))
   const header = Buffer.alloc(4)

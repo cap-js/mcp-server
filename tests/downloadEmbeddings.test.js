@@ -1,20 +1,26 @@
-import { test, describe, after, beforeEach, mock } from 'node:test'
+import { test, describe, after, beforeEach, afterEach, mock } from 'node:test'
 import assert from 'node:assert'
 import path from 'path'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 
 function frame(body, bin) {
-  const metaBuf = Buffer.from(JSON.stringify(body))
+  const metaBuf = Buffer.from(JSON.stringify({ model: getActiveModel(), ...body }))
   const binBuf = Buffer.isBuffer(bin) ? bin : Buffer.from(bin)
   const hdr = Buffer.alloc(4)
   hdr.writeUInt32BE(metaBuf.length, 0)
   return Buffer.concat([hdr, metaBuf, binBuf])
 }
 
-const seedFile = (p, d) =>
-  fsp.mkdir(path.dirname(p), { recursive: true }).then(() => fsp.writeFile(p, d))
+async function seedFile(file, data) {
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  await fsp.writeFile(file, data)
+}
+function emptyBundleMetadata() {
+  return JSON.stringify({ model: getActiveModel(), dim: 1, count: 0, chunks: [] })
+}
 
+const originalOffline = process.env.CDS_MCP_OFFLINE
 process.env.CDS_MCP_OFFLINE = 'true'
 
 const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'downloadEmbeddings-'))
@@ -26,7 +32,8 @@ const {
   getActiveModelFolder,
   getActiveEmbeddingsDir,
   toDirName,
-  setEmbeddingsDir
+  setEmbeddingsDir,
+  DEFAULT_DIR: originalDir
 } = await import('../lib/calculateEmbeddings.js')
 const cds = (await import('@sap/cds')).default
 
@@ -36,6 +43,17 @@ const MODEL_FOLDER = getActiveModelFolder()
 const DEFAULT_EMBEDDINGS_DIR = getActiveEmbeddingsDir()
 const modelEtagsRoot = path.join(getActiveEmbeddingsDir(), 'etags')
 const manifestEtagPath = path.join(getActiveEmbeddingsDir(), 'etags', cds.version, 'manifest.etag')
+
+beforeEach(() => {
+  process.env.CDS_MCP_OFFLINE = 'true'
+  setEmbeddingsDir(tmpDir)
+})
+afterEach(() => {
+  mock.restoreAll()
+  setEmbeddingsDir(originalDir)
+  if (originalOffline === undefined) delete process.env.CDS_MCP_OFFLINE
+  else process.env.CDS_MCP_OFFLINE = originalOffline
+})
 
 test('reads timeout values from environment variables', async () => {
   const manifestTimeout = process.env.CDS_MCP_MANIFEST_TIMEOUT
@@ -107,7 +125,9 @@ test('rejects non-positive, non-finite, and out-of-range timeout environment val
 
 after(async () => {
   mock.restoreAll()
-  setEmbeddingsDir()
+  setEmbeddingsDir(originalDir)
+  if (originalOffline === undefined) delete process.env.CDS_MCP_OFFLINE
+  else process.env.CDS_MCP_OFFLINE = originalOffline
   await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -246,7 +266,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
         lastChecked: Date.now()
       }
       await seedFile(manifestEtagPath, JSON.stringify(etagData))
-      await seedFile(path.join(testDir, 'code-chunks.json'), '{}')
+      await seedFile(path.join(testDir, 'code-chunks.json'), emptyBundleMetadata())
       await seedFile(path.join(testDir, 'code-chunks.bin'), Buffer.alloc(0))
 
       const r = await downloadEmbeddings()
@@ -300,7 +320,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
       const newer = '__test_bundle_9.9.9__'
       for (const v of [older, newer]) {
         const dir = path.join(DEFAULT_EMBEDDINGS_DIR, v)
-        await seedFile(path.join(dir, 'code-chunks.json'), '{}')
+        await seedFile(path.join(dir, 'code-chunks.json'), emptyBundleMetadata())
         await seedFile(path.join(dir, 'code-chunks.bin'), Buffer.alloc(0))
       }
       // Etag file says: for THIS cds version, server would serve `older`.
@@ -319,7 +339,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
         lastChecked: Date.now() - 86_400_001
       }
       await seedFile(manifestEtagPath, JSON.stringify(etagData))
-      await seedFile(path.join(testDir, 'code-chunks.json'), '{}')
+      await seedFile(path.join(testDir, 'code-chunks.json'), emptyBundleMetadata())
       await seedFile(path.join(testDir, 'code-chunks.bin'), Buffer.alloc(0))
 
       await downloadEmbeddings()
@@ -431,6 +451,85 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
   })
 
   describe('model mismatch', () => {
+    test('should reject body model mismatches despite a matching header and preserve prior files and ETag', async () => {
+      const priorJson = JSON.stringify({
+        model: getActiveModel(),
+        dim: 1,
+        count: 1,
+        chunks: ['old']
+      })
+      const priorBin = Buffer.from(new Float32Array([1]).buffer)
+      const priorEtag = JSON.stringify({
+        etag: 'W/"old"',
+        commitId: testVer,
+        model: getActiveModel()
+      })
+      for (const model of [
+        'attacker/model',
+        'Xenova/all-MiniLM-L6-v2',
+        undefined,
+        null,
+        '',
+        42,
+        {}
+      ]) {
+        await seedFile(path.join(testDir, 'code-chunks.json'), priorJson)
+        await seedFile(path.join(testDir, 'code-chunks.bin'), priorBin)
+        await seedFile(manifestEtagPath, priorEtag)
+        mock.restoreAll()
+        const fetchMock = mock.method(
+          globalThis,
+          'fetch',
+          async () =>
+            new Response(frame({ dim: 1, count: 1, chunks: ['new'], model }, priorBin), {
+              status: 200,
+              headers: {
+                'x-embeddings-model': getActiveModel(),
+                'x-embeddings-version': testVer,
+                etag: 'W/"new"'
+              }
+            })
+        )
+        await assert.rejects(downloadEmbeddings(), { code: 'EMBEDDINGS_MODEL_MISMATCH' })
+        assert.strictEqual(fetchMock.mock.callCount(), 1, 'no discovery or model download')
+        assert.strictEqual(
+          await fsp.readFile(path.join(testDir, 'code-chunks.json'), 'utf8'),
+          priorJson
+        )
+        assert.deepStrictEqual(await fsp.readFile(path.join(testDir, 'code-chunks.bin')), priorBin)
+        assert.strictEqual(await fsp.readFile(manifestEtagPath, 'utf8'), priorEtag)
+      }
+    })
+
+    test('should reject hostile cached metadata on daily skip, 304, and network fallback', async () => {
+      const json = JSON.stringify({ model: 'attacker/model', dim: 1, count: 1, chunks: ['bad'] })
+      await seedFile(path.join(testDir, 'code-chunks.json'), json)
+      await seedFile(
+        path.join(testDir, 'code-chunks.bin'),
+        Buffer.from(new Float32Array([1]).buffer)
+      )
+      for (const mode of ['daily', '304', 'fallback']) {
+        mock.restoreAll()
+        const etag = JSON.stringify({
+          etag: 'W/"old"',
+          model: getActiveModel(),
+          runtime: 'node',
+          commitId: testVer,
+          lastChecked: mode === 'daily' ? Date.now() : 0
+        })
+        await seedFile(manifestEtagPath, etag)
+        const fetchMock = mock.method(globalThis, 'fetch', async () => {
+          if (mode === 'fallback') throw new Error('offline')
+          if (mode === 'daily') assert.fail('Must not fetch')
+          return new Response(null, { status: 304 })
+        })
+        await assert.rejects(downloadEmbeddings(), { code: 'EMBEDDINGS_MODEL_MISMATCH' })
+        assert.strictEqual(fetchMock.mock.callCount(), mode === 'daily' ? 0 : 1)
+        assert.strictEqual(await fsp.readFile(path.join(testDir, 'code-chunks.json'), 'utf8'), json)
+        assert.strictEqual(await fsp.readFile(manifestEtagPath, 'utf8'), etag)
+      }
+    })
+
     test('throws "not found" with available models list', async () => {
       const wrongModel = 'sentence-transformers--different-model'
       const correctModelName = 'sentence-transformers/different-model'
@@ -546,7 +645,9 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
     })
 
     test('throws when metaLen consumes all bytes (no bin data)', async () => {
-      const meta = Buffer.from(JSON.stringify({ dim: 1, count: 1, chunks: ['x'], model: 't' }))
+      const meta = Buffer.from(
+        JSON.stringify({ dim: 1, count: 1, chunks: ['x'], model: getActiveModel() })
+      )
       const hdr = Buffer.alloc(4)
       hdr.writeUInt32BE(meta.length, 0)
       mock.method(
@@ -566,7 +667,9 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
     })
 
     test('accepts frame with exactly 1 bin byte and returns updated=true', async () => {
-      const meta = Buffer.from(JSON.stringify({ dim: 1, count: 1, chunks: ['x'], model: 't' }))
+      const meta = Buffer.from(
+        JSON.stringify({ dim: 1, count: 1, chunks: ['x'], model: getActiveModel() })
+      )
       const hdr = Buffer.alloc(4)
       hdr.writeUInt32BE(meta.length, 0)
       mock.method(
@@ -608,7 +711,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
           model: getActiveModel()
         })
       )
-      await seedFile(path.join(testDir, 'code-chunks.json'), '{}')
+      await seedFile(path.join(testDir, 'code-chunks.json'), emptyBundleMetadata())
       await seedFile(path.join(testDir, 'code-chunks.bin'), Buffer.alloc(0))
 
       const result = await downloadEmbeddings()
@@ -631,7 +734,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
         manifestEtagPath,
         JSON.stringify({ etag: 'W/"seed"', commitId: testVer, model: getActiveModel() })
       )
-      await seedFile(path.join(testDir, 'code-chunks.json'), '{}')
+      await seedFile(path.join(testDir, 'code-chunks.json'), emptyBundleMetadata())
       await seedFile(path.join(testDir, 'code-chunks.bin'), Buffer.alloc(0))
       mock.restoreAll()
       mock.method(globalThis, 'fetch', async () => ({
@@ -694,7 +797,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
         manifestEtagPath,
         JSON.stringify({ etag: 'W/"seed"', commitId: testVer, model: getActiveModel() })
       )
-      await seedFile(path.join(testDir, 'code-chunks.json'), '{}')
+      await seedFile(path.join(testDir, 'code-chunks.json'), emptyBundleMetadata())
       await seedFile(path.join(testDir, 'code-chunks.bin'), Buffer.alloc(0))
 
       const t0 = Date.now()
@@ -752,7 +855,7 @@ describe('downloadEmbeddings (bundle endpoint)', () => {
       tracking.maxConcurrent = Math.max(tracking.maxConcurrent, concurrent)
       await new Promise((r) => setTimeout(r, 30))
       concurrent--
-      return new Response(frame({ dim: 0, count: 0, chunks: [], model: 't' }, 'BIN'), {
+      return new Response(frame({ dim: 0, count: 0, chunks: [], model: getActiveModel() }, 'BIN'), {
         status: 200,
         headers: {
           etag: 'W/"seed"',
@@ -788,10 +891,18 @@ describe('resolveLocalVersion', () => {
   async function seedEmbedDir(commitId, complete = true) {
     const dir = path.join(DEFAULT_EMBEDDINGS_DIR, commitId)
     await fsp.mkdir(dir, { recursive: true })
-    await fsp.writeFile(path.join(dir, 'code-chunks.json'), '{}')
+    await fsp.writeFile(path.join(dir, 'code-chunks.json'), emptyBundleMetadata())
     if (complete) await fsp.writeFile(path.join(dir, 'code-chunks.bin'), Buffer.alloc(0))
     return dir
   }
+
+  test('should exclude another model from the last-resort cache scan', async () => {
+    const dir = path.join(tmpDir, 'attacker--model', 'commit')
+    await seedFile(path.join(dir, 'code-chunks.json'), emptyBundleMetadata())
+    await seedFile(path.join(dir, 'code-chunks.bin'), Buffer.alloc(0))
+    assert.strictEqual(await resolveLocalVersion(), null)
+    await fsp.rm(path.join(tmpDir, 'attacker--model'), { recursive: true, force: true })
+  })
 
   test('returns commitId from etag and skips incomplete embed dirs', async () => {
     await seedEmbedDir(testCommits[0])
