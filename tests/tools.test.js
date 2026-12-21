@@ -5,6 +5,7 @@ import { dirname, join } from 'path'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { setEmbeddingsDir } from '../lib/calculateEmbeddings.js'
+import { authorizeProjectPath } from '../lib/projectPath.js'
 import { buildTestBundle } from './helpers/test-bundle.js'
 
 const sampleProjectPath = join(dirname(fileURLToPath(import.meta.url)), 'sample')
@@ -137,6 +138,27 @@ describe('tools', () => {
       assert(Array.isArray(services), 'Services should be an array')
       assert(services.length > 0, 'Should find at least one service')
       assert(typeof services[0] === 'string', 'Should return only names')
+    })
+
+    test('names project configuration that was not applied, next to the results', async () => {
+      const project = await fsp.mkdtemp(join(os.tmpdir(), 'tools-config-code-'))
+      try {
+        await fsp.mkdir(join(project, 'srv'))
+        await fsp.writeFile(join(project, 'srv', 'service.cds'), 'service NoteService {}')
+        await fsp.writeFile(join(project, '.cdsrc.js'), 'module.exports = {}')
+        const trustProject = { resolveProjectPath: (path) => authorizeProjectPath(path, [path]) }
+
+        const result = await tools.search_model.handler(
+          { projectPath: project, kind: 'service', topN: 1, namesOnly: true },
+          trustProject
+        )
+
+        assert.deepEqual(result.results, ['NoteService'])
+        assert.match(result.note, /Not applied: \.cdsrc\.js\./)
+        assert.match(result.note, /CDS_MCP_TRUST_PROJECT_CONFIG=true/)
+      } finally {
+        await fsp.rm(project, { recursive: true, force: true })
+      }
     })
   })
 

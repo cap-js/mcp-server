@@ -37,6 +37,7 @@ Environment variables:
   CDS_MCP_RERANK_DTYPE=<type>    Data type for the reranking model (default: q8; use fp32 if no model_quantized.onnx)
   CDS_MCP_RERANK_EXTERNAL_DATA   Set true for reranking models with external .onnx_data weight files
   CDS_MCP_RERANK_BATCH_SIZE      Results per reranking batch (positive integer, default: 1)
+  CDS_MCP_TRUST_PROJECT_CONFIG=true  Let search_model apply .cdsrc.js files of trusted projects
 
 Tools:
   search_model <projectPath> [name] [kind] [topN] [namesOnly]

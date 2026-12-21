@@ -178,6 +178,7 @@ opencode mcp add --global cds-mcp \
 | `CDS_MCP_RERANK_DTYPE` | Non-empty data type used to load the reranking model. Defaults to `q8`; set to `fp32` for models without `model_quantized.onnx`. |
 | `CDS_MCP_RERANK_EXTERNAL_DATA` | Set to `true` for reranking models whose ONNX weights are stored in external `.onnx_data` files. Accepts `true` or `false`. |
 | `CDS_MCP_RERANK_BATCH_SIZE` | Positive integer number of results to process in each reranking batch. Defaults to `1`. |
+| `CDS_MCP_TRUST_PROJECT_CONFIG` | Set to `true` to let `search_model` apply all of the project's CDS configuration, including `.cdsrc.js` files of the project and its plugins. By default these are ignored because they run code from the opened workspace, and `search_model` names the ignored files in its result. Only enable this for projects you trust. Accepts `true` or `false`. |
 
 ### Rules
 
