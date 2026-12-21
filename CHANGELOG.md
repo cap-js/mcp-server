@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 
+## Version 0.1.1 - 2026-12-21
+
+### Added
+
+- `createCapireEmbeddings` generates embeddings for several models in one run: repeat `--model` on the CLI, or pass an array to `embeddingConfig.model` to get an array of results in the same order
+- `--capireMetadata <json-or-file>` CLI option to supply Capire metadata as inline JSON or a JSON file
+- `--results <file>` CLI option to save the JSON results (`dim`, `count`, `outDir`, `modelFolderName`) after all models succeed
+
+### Changed
+
+- The `createCapireEmbeddings` CLI prints its JSON results to stdout unless `--results` is given
+- The plugin's `.mcp.json` launches the matching pinned `@cap-js/mcp-server` version instead of the latest one
+
+### Fixed
+
+- Capire chunking charges list-item openers' tokens once instead of to every nested fragment, and keeps chunks whose headings or retrieval context differ when removing duplicates
+
 ## Version 0.1.0 - 2026-10-26
 
 ### Added
