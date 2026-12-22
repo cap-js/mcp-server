@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { setEmbeddingsDir } from '../lib/calculateEmbeddings.js'
-import { buildTestBundle } from './helpers/test-bundle.js'
+import { buildTestBundle, networkGuardUrl } from './helpers/test-bundle.js'
 
 // All five rerank constants are evaluated at module load time in rerank.js.
 // Set them before the dynamic imports below or they pick up the defaults.
@@ -20,6 +20,8 @@ let modelCallCount = 0
 // mock.module must precede the dynamic import of rerank.js (which statically imports this).
 mock.module('@huggingface/transformers', {
   namedExports: {
+    AutoConfig: {},
+    ModelRegistry: {},
     AutoTokenizer: {
       from_pretrained: async (model) => {
         pretrainedCalls.push({ kind: 'tokenizer', model })
@@ -67,6 +69,63 @@ after(async () => {
 })
 
 describe('env var → model options', () => {
+  for (const control of ['flag', 'environment']) {
+    for (const failure of ['tokenizer', 'model']) {
+      test(`${failure} offline ${control} errors preserve the cause and initialize only once`, () => {
+        const script = `
+          import assert from 'node:assert/strict'
+          import { mock } from 'node:test'
+          const calls = []
+          const cause = new Error('Corrupt local file /fixture/${failure}')
+          mock.module('@huggingface/transformers', { namedExports: {
+            AutoConfig: { from_pretrained: async () => ({ model_type: 'bert' }) },
+            ModelRegistry: { get_file_metadata: async () => ({ exists: true }), get_model_files: async () => [] },
+            AutoTokenizer: { from_pretrained: async (model, options) => {
+              calls.push({ kind: 'tokenizer', model, options })
+              if (${JSON.stringify(failure)} === 'tokenizer') throw cause
+              return () => ({})
+            } },
+            AutoModelForSequenceClassification: { from_pretrained: async (model, options) => {
+              calls.push({ kind: 'model', model, options })
+              if (${JSON.stringify(failure)} === 'model') throw cause
+              return () => ({})
+            } }
+          } })
+          const { getReranker } = await import('./lib/rerank.js')
+          assert.equal(calls.length, 0)
+          const results = await Promise.allSettled([getReranker(), getReranker()])
+          for (const result of results) {
+            assert.equal(result.status, 'rejected')
+            assert.equal(result.reason.cause, cause)
+            assert.match(result.reason.message, /Corrupt local file/)
+            assert.match(result.reason.message, /reranker model "test-org\\/test-reranker" in offline mode/)
+            assert.match(result.reason.message, /cds-mcp --download without offline mode/)
+          }
+          assert.equal(calls.length, 2)
+          for (const call of calls) assert.equal(call.options.local_files_only, true)
+        `
+        const result = spawnSync(
+          process.execPath,
+          [
+            '--experimental-test-module-mocks',
+            '--import',
+            networkGuardUrl,
+            '--input-type=module',
+            '--eval',
+            script,
+            ...(control === 'flag' ? ['--', '--offline'] : [])
+          ],
+          {
+            env: { ...process.env, CDS_MCP_OFFLINE: control === 'environment' ? 'true' : 'false' },
+            encoding: 'utf8'
+          }
+        )
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stderr, /Network attempts: 0/)
+      })
+    }
+  }
+
   test('CDS_MCP_RERANK_BATCH_SIZE rejects non-positive and non-integer values', () => {
     for (const value of ['0', '-1', '1.5', 'not-a-number']) {
       const result = spawnSync(
